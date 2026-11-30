@@ -141,6 +141,10 @@ func subaccountSubscriptionDataSourceValueFrom(ctx context.Context, value saas_m
 		TenantId:                  types.StringValue(value.TenantId),
 	}
 
+	if value.PlanName == "" {
+		subscription.PlanName = types.StringNull()
+	}
+
 	var diags, diagnostics diag.Diagnostics
 
 	subscription.AdditionalPlanFeatures, diags = types.SetValueFrom(ctx, types.StringType, value.AdditionalPlanFeatures)
