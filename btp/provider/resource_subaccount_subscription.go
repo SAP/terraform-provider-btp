@@ -262,6 +262,11 @@ func (rs *subaccountSubscriptionResource) Read(ctx context.Context, req resource
 		newState.Parameters = jsontypes.NewNormalizedValue("{}")
 	}
 
+	// Set the plan as NULL for MTX apps
+	if state.PlanName.ValueString() == "" && newState.PlanName.ValueString() == "" {
+		newState.PlanName = types.StringNull()
+	}
+
 	resp.Diagnostics.Append(diags...)
 
 	diags = resp.State.Set(ctx, &newState)
@@ -274,7 +279,7 @@ func (rs *subaccountSubscriptionResource) Read(ctx context.Context, req resource
 		identity = SubaccountSubscriptionResourceIdentityModel{
 			SubaccountId: types.StringValue(state.SubaccountId.ValueString()),
 			AppName:      types.StringValue(cliRes.AppName),
-			PlanName:     types.StringValue(cliRes.PlanName),
+			PlanName:     newState.PlanName,
 		}
 
 		diags = resp.Identity.Set(ctx, identity)
@@ -321,6 +326,12 @@ func (rs *subaccountSubscriptionResource) Create(ctx context.Context, req resour
 	updatedPlan.AppName = plan.AppName
 	updatedPlan.Parameters = plan.Parameters
 	updatedPlan.Timeouts = plan.Timeouts
+
+	// For MTX apps we must set the plan to NULL
+	if plan.PlanName.IsNull() {
+		updatedPlan.PlanName = types.StringNull()
+	}
+
 	resp.Diagnostics.Append(diags...)
 
 	diags = resp.State.Set(ctx, &updatedPlan)
@@ -329,7 +340,7 @@ func (rs *subaccountSubscriptionResource) Create(ctx context.Context, req resour
 	identity := SubaccountSubscriptionResourceIdentityModel{
 		SubaccountId: types.StringValue(plan.SubaccountId.ValueString()),
 		AppName:      types.StringValue(updatedPlan.AppName.ValueString()),
-		PlanName:     types.StringValue(updatedPlan.PlanName.ValueString()),
+		PlanName:     updatedPlan.PlanName,
 	}
 
 	diags = resp.Identity.Set(ctx, identity)
@@ -400,6 +411,11 @@ func (rs *subaccountSubscriptionResource) Update(ctx context.Context, req resour
 		updatedPlan, diags := subaccountSubscriptionValueFrom(ctx, updatedRes.(saas_manager_service.EntitledApplicationsResponseObject))
 		updatedPlan.Parameters = plan.Parameters
 		updatedPlan.Timeouts = plan.Timeouts
+
+		// For MTX apps we must set the plan to NULL
+		if state.PlanName.IsNull() {
+			updatedPlan.PlanName = types.StringNull()
+		}
 		resp.Diagnostics.Append(diags...)
 
 		diags = resp.State.Set(ctx, &updatedPlan)
@@ -461,9 +477,11 @@ func (rs *subaccountSubscriptionResource) ImportState(ctx context.Context, req r
 		}
 		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("subaccount_id"), idParts[0])...)
 		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("app_name"), idParts[1])...)
+
 		if len(idParts) == 3 {
 			resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("plan_name"), idParts[2])...)
 		}
+		return
 	}
 
 	var identityData SubaccountSubscriptionResourceIdentityModel

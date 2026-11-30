@@ -112,13 +112,18 @@ func (r *subaccountSubscriptionListResource) List(
 			}
 
 			result := req.NewListResult(ctx)
+			planName := types.StringNull()
+			if sub.PlanName != "" {
+				planName = types.StringValue(sub.PlanName)
+			}
 
 			result.Identity.SetAttribute(ctx, path.Root("subaccount_id"), filter.SubaccountID)
 			result.Identity.SetAttribute(ctx, path.Root("app_name"), types.StringValue(sub.AppName))
-			result.Identity.SetAttribute(ctx, path.Root("plan_name"), types.StringValue(sub.PlanName))
+			result.Identity.SetAttribute(ctx, path.Root("plan_name"), planName)
 
 			if req.IncludeResource {
 				resSub, diags := subaccountSubscriptionValueFrom(ctx, sub)
+				resSub.PlanName = planName
 				resSub.Timeouts = newNullTimeouts()
 
 				result.Diagnostics.Append(diags...)

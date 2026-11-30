@@ -199,6 +199,40 @@ func TestResourceSubaccountSubscription(t *testing.T) {
 		})
 	})
 
+	t.Run("happy path - subscription without plan_name for mtx", func(t *testing.T) {
+		t.Parallel()
+		rec, user := setupVCR(t, "fixtures/resource_subaccount_subscription.no_plan_mtx")
+		defer stopQuietly(rec)
+
+		resource.Test(t, resource.TestCase{
+			IsUnitTest:               true,
+			ProtoV6ProviderFactories: getProviders(rec.GetDefaultClient()),
+			Steps: []resource.TestStep{
+				{
+					Config: hclProviderFor(user) + hclResourceSubaccountSubscriptionNoPlan("uut", "mtx-app-demo", "incident-management-terraform-demo-canary_mtx-app-demo-a8jwid1l-app"),
+					Check: resource.ComposeAggregateTestCheckFunc(
+						resource.TestMatchResourceAttr("btp_subaccount_subscription.uut", "id", regexpValidUUID),
+						resource.TestMatchResourceAttr("btp_subaccount_subscription.uut", "subaccount_id", regexpValidUUID),
+						resource.TestCheckResourceAttr("btp_subaccount_subscription.uut", "app_name", "incident-management-terraform-demo-canary_mtx-app-demo-a8jwid1l-app"),
+						resource.TestCheckNoResourceAttr("btp_subaccount_subscription.uut", "plan_name"),
+						resource.TestCheckResourceAttr("btp_subaccount_subscription.uut", "state", "SUBSCRIBED"),
+					),
+				},
+				{
+					ResourceName:      "btp_subaccount_subscription.uut",
+					ImportStateIdFunc: getSubscriptionImportStateIdWoPlan("btp_subaccount_subscription.uut", "incident-management-terraform-demo-canary_mtx-app-demo-a8jwid1l-app"),
+					ImportState:       true,
+					ImportStateVerify: true,
+				},
+				{
+					ResourceName:    "btp_subaccount_subscription.uut",
+					ImportState:     true,
+					ImportStateKind: resource.ImportBlockWithResourceIdentity,
+				},
+			},
+		})
+	})
+
 	t.Run("error path - subacount_id mandatory", func(t *testing.T) {
 		t.Parallel()
 		resource.Test(t, resource.TestCase{
@@ -222,29 +256,6 @@ func TestResourceSubaccountSubscription(t *testing.T) {
 				{
 					Config:      hclResourceSubaccountSubscriptionNoAppName("uut", "auditlog-viewer", "free"),
 					ExpectError: regexp.MustCompile(`The argument "app_name" is required, but no definition was found`),
-				},
-			},
-		})
-	})
-
-	t.Run("happy path - subscription without plan_name", func(t *testing.T) {
-		t.Parallel()
-		rec, user := setupVCR(t, "fixtures/resource_subaccount_subscription.no_plan")
-		defer stopQuietly(rec)
-
-		resource.Test(t, resource.TestCase{
-			IsUnitTest:               true,
-			ProtoV6ProviderFactories: getProviders(rec.GetDefaultClient()),
-			Steps: []resource.TestStep{
-				{
-					Config: hclProviderFor(user) + hclResourceSubaccountSubscriptionNoPlan("uut", "integration-test-services-static", "auditlog-viewer"),
-					Check: resource.ComposeAggregateTestCheckFunc(
-						resource.TestMatchResourceAttr("btp_subaccount_subscription.uut", "id", regexpValidUUID),
-						resource.TestMatchResourceAttr("btp_subaccount_subscription.uut", "subaccount_id", regexpValidUUID),
-						resource.TestCheckResourceAttr("btp_subaccount_subscription.uut", "app_name", "auditlog-viewer"),
-						resource.TestCheckNoResourceAttr("btp_subaccount_subscription.uut", "plan_name"),
-						resource.TestCheckResourceAttr("btp_subaccount_subscription.uut", "state", "SUBSCRIBED"),
-					),
 				},
 			},
 		})
@@ -416,8 +427,9 @@ func hclResourceSubaccountSubscriptionNoAppName(resourceName string, subaccountI
 func hclResourceSubaccountSubscriptionNoPlan(resourceName string, subaccountId string, appName string) string {
 
 	return fmt.Sprintf(`
+	  data "btp_subaccounts" "all" {}
 		resource "btp_subaccount_subscription" "%s"{
-		    subaccount_id    = "%s"
+		    subaccount_id    = [for sa in data.btp_subaccounts.all.values : sa.id if sa.name == "%s"][0]
 			app_name         = "%s"
 		}`, resourceName, subaccountId, appName)
 }
@@ -429,6 +441,16 @@ func getSubscriptionImportStateId(resourceName string, appName string, planName 
 			return "", fmt.Errorf("not found: %s", resourceName)
 		}
 		return fmt.Sprintf("%s,%s,%s", rs.Primary.Attributes["subaccount_id"], appName, planName), nil
+	}
+}
+
+func getSubscriptionImportStateIdWoPlan(resourceName string, appName string) resource.ImportStateIdFunc {
+	return func(state *terraform.State) (string, error) {
+		rs, ok := state.RootModule().Resources[resourceName]
+		if !ok {
+			return "", fmt.Errorf("not found: %s", resourceName)
+		}
+		return fmt.Sprintf("%s,%s", rs.Primary.Attributes["subaccount_id"], appName), nil
 	}
 }
 
