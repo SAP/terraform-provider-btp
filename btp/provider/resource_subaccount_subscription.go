@@ -9,6 +9,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework-timeouts/resource/timeouts"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -53,7 +54,6 @@ func (rs *subaccountSubscriptionResource) Configure(_ context.Context, req resou
 func (rs *subaccountSubscriptionResource) Schema(ctx context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		MarkdownDescription: `Subscribes a subaccount to a multitenant application.
-Custom or partner-developed applications are currently not supported.
 
 __Tip:__
 You must be assigned to the admin role of the subaccount.`,
@@ -73,8 +73,11 @@ You must be assigned to the admin role of the subaccount.`,
 				},
 			},
 			"plan_name": schema.StringAttribute{
-				MarkdownDescription: "The plan name of the application to which the consumer has subscribed.",
-				Required:            true,
+				MarkdownDescription: "The plan name of the application to which the consumer has subscribed. Optional for subscriptions to applications hosted in the same (sub)account, where no plan applies.",
+				Optional:            true,
+				Validators: []validator.String{
+					stringvalidator.LengthAtLeast(1),
+				},
 			},
 			"parameters": schema.StringAttribute{
 				MarkdownDescription: "The parameters of the subscription as a valid JSON object.",
@@ -216,7 +219,7 @@ func (rs *subaccountSubscriptionResource) IdentitySchema(_ context.Context, _ re
 				RequiredForImport: true,
 			},
 			"plan_name": identityschema.StringAttribute{
-				RequiredForImport: true,
+				OptionalForImport: true,
 			},
 		},
 	}
@@ -259,6 +262,11 @@ func (rs *subaccountSubscriptionResource) Read(ctx context.Context, req resource
 		newState.Parameters = jsontypes.NewNormalizedValue("{}")
 	}
 
+	// Set the plan as NULL for MTX apps
+	if state.PlanName.ValueString() == "" && newState.PlanName.ValueString() == "" {
+		newState.PlanName = types.StringNull()
+	}
+
 	resp.Diagnostics.Append(diags...)
 
 	diags = resp.State.Set(ctx, &newState)
@@ -271,7 +279,7 @@ func (rs *subaccountSubscriptionResource) Read(ctx context.Context, req resource
 		identity = SubaccountSubscriptionResourceIdentityModel{
 			SubaccountId: types.StringValue(state.SubaccountId.ValueString()),
 			AppName:      types.StringValue(cliRes.AppName),
-			PlanName:     types.StringValue(cliRes.PlanName),
+			PlanName:     newState.PlanName,
 		}
 
 		diags = resp.Identity.Set(ctx, identity)
@@ -318,6 +326,12 @@ func (rs *subaccountSubscriptionResource) Create(ctx context.Context, req resour
 	updatedPlan.AppName = plan.AppName
 	updatedPlan.Parameters = plan.Parameters
 	updatedPlan.Timeouts = plan.Timeouts
+
+	// For MTX apps we must set the plan to NULL
+	if plan.PlanName.IsNull() {
+		updatedPlan.PlanName = types.StringNull()
+	}
+
 	resp.Diagnostics.Append(diags...)
 
 	diags = resp.State.Set(ctx, &updatedPlan)
@@ -326,7 +340,7 @@ func (rs *subaccountSubscriptionResource) Create(ctx context.Context, req resour
 	identity := SubaccountSubscriptionResourceIdentityModel{
 		SubaccountId: types.StringValue(plan.SubaccountId.ValueString()),
 		AppName:      types.StringValue(updatedPlan.AppName.ValueString()),
-		PlanName:     types.StringValue(updatedPlan.PlanName.ValueString()),
+		PlanName:     updatedPlan.PlanName,
 	}
 
 	diags = resp.Identity.Set(ctx, identity)
@@ -397,6 +411,11 @@ func (rs *subaccountSubscriptionResource) Update(ctx context.Context, req resour
 		updatedPlan, diags := subaccountSubscriptionValueFrom(ctx, updatedRes.(saas_manager_service.EntitledApplicationsResponseObject))
 		updatedPlan.Parameters = plan.Parameters
 		updatedPlan.Timeouts = plan.Timeouts
+
+		// For MTX apps we must set the plan to NULL
+		if state.PlanName.IsNull() {
+			updatedPlan.PlanName = types.StringNull()
+		}
 		resp.Diagnostics.Append(diags...)
 
 		diags = resp.State.Set(ctx, &updatedPlan)
@@ -451,17 +470,17 @@ func (rs *subaccountSubscriptionResource) ImportState(ctx context.Context, req r
 	if req.ID != "" {
 		idParts := strings.Split(req.ID, ",")
 
-		if len(idParts) != 3 || idParts[0] == "" || idParts[1] == "" || idParts[2] == "" {
-			resp.Diagnostics.AddError(
-				"Unexpected Import Identifier",
-				fmt.Sprintf("Expected import identifier with format: subaccount,app_name,plan_name. Got: %q", req.ID),
-			)
+		if (len(idParts) != 2 && len(idParts) != 3) || idParts[0] == "" || idParts[1] == "" || (len(idParts) == 3 && idParts[2] == "") {
+			resp.Diagnostics.AddError("Unexpected Import Identifier",
+				fmt.Sprintf("Expected import identifier with format: subaccount,app_name[,plan_name]. Got: %q", req.ID))
 			return
 		}
-
 		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("subaccount_id"), idParts[0])...)
 		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("app_name"), idParts[1])...)
-		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("plan_name"), idParts[2])...)
+
+		if len(idParts) == 3 {
+			resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("plan_name"), idParts[2])...)
+		}
 		return
 	}
 
