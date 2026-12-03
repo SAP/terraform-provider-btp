@@ -1,8 +1,7 @@
 # Terraform Provider binary build and integrity check workflow.
 name: Terraform Provider Binary Integrity Check
 
-# This GitHub action creates a release when a tag that matches the pattern
-# "v*" (e.g. v0.1.0) is created.
+# Build snapshots and verify their checksums and signatures with a disposable CI key.
 on:
   pull_request:
     types:
@@ -38,18 +37,13 @@ on:
         description: "Release version to use. If omitted, the latest release tag is fetched automatically."
         required: false
         type: string
-# Releases need permissions to read and write the repository contents.
-# GitHub considers creating releases and uploading assets as writing contents.
+# Read repository contents and release metadata only.
 permissions:
   contents: read
-  issues: read
 
 jobs:
   goreleaser:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    environment:
-      name: btp
     env:
       RELEASE_VERSION: ${{ inputs.RELEASE_VERSION || '' }}
     steps:
@@ -57,6 +51,7 @@ jobs:
         with:
           # Allow goreleaser to access older tag information.
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: "go.mod"
@@ -76,12 +71,17 @@ jobs:
         run: |
           echo "COMMIT_SHORT_SHA=$(git rev-parse --short "$GITHUB_SHA")" >> "$GITHUB_ENV"
 
-      - name: Import GPG key
-        uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7.0.0
-        id: import_gpg
-        with:
-          gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
-          passphrase: ${{ secrets.PASSPHRASE }}
+      # PR-controlled GoReleaser hooks must never have access to the release signing key.
+      - name: Generate disposable GPG key
+        id: ci_gpg
+        run: |
+          export GNUPGHOME="$RUNNER_TEMP/binary-integrity-gnupg"
+          echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
+          mkdir -m 700 "$GNUPGHOME"
+          gpg --batch --pinentry-mode loopback --passphrase '' \
+            --quick-generate-key 'Binary Integrity CI <ci@example.invalid>' rsa3072 sign 1d
+          FINGERPRINT=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')
+          echo "fingerprint=$FINGERPRINT" >> "$GITHUB_OUTPUT"
       # Make goreleaser build binary from the given commit without publishing it to GitHub releases.
       # This will allow us to verify the integrity of the generated binaries by comparing the SHA256 checksums and GPG signatures.
       - name: Run GoReleaser
@@ -92,9 +92,7 @@ jobs:
         env:
           # GitHub sets the GITHUB_TOKEN secret automatically.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
-      - name: setup gpg
-        uses: olafurpg/setup-gpg@a62c5903e98d692e520bc2f46103b919a61dd386 # v3
+          GPG_FINGERPRINT: ${{ steps.ci_gpg.outputs.fingerprint }}
 
       - name: Verify GPG signature of the SHA256SUMS manifest
         run: |
@@ -124,4 +122,4 @@ jobs:
       - name: Cleanup
         if: always()
         run: |
-          rm -rf dist
+          rm -rf dist "$GNUPGHOME"
