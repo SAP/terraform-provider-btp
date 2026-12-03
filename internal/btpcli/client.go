@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -121,6 +122,9 @@ func NewRetryableHttpClient(cfg *RetryConfig) *retryablehttp.Client {
 	}
 
 	retryClient.CheckRetry = func(ctx context.Context, resp *http.Response, err error) (bool, error) {
+		if errors.Is(err, errCrossOriginRedirect) {
+			return false, err
+		}
 		// Retry on transient network errors and specific HTTP status codes (429, 500, 502, 503)
 		if err != nil {
 			return true, nil
@@ -161,10 +165,16 @@ func NewRetryableHttpClient(cfg *RetryConfig) *retryablehttp.Client {
 
 func NewV2ClientWithHttpClient(client *http.Client, serverURL *url.URL, retryCfg *RetryConfig, options ...V2ClientOption) *v2Client {
 	retryClient := NewRetryableHttpClient(retryCfg)
-	retryClient.HTTPClient = client
+	// The inner HTTP client follows redirects, so enforce the policy and forward headers there.
+	retryClient.HTTPClient = injectBTPCLITransport(client, serverURL)
+	httpClient := retryClient.StandardClient()
+	// The inner client owns redirects; honor any redirect response it deliberately returns.
+	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
 	serverVerbose, _ := strconv.ParseBool(strings.TrimSpace(os.Getenv(envBTPServerVerbose)))
 	v2Client := &v2Client{
-		httpClient:    injectBTPCLITransport(retryClient.StandardClient(), serverURL),
+		httpClient:    httpClient,
 		serverURL:     serverURL,
 		serverVerbose: serverVerbose,
 		verboseLogger: func(ctx context.Context, event serverVerboseEvent) {
