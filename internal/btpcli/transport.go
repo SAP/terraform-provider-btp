@@ -1,21 +1,38 @@
 package btpcli
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 )
 
-// injectBTPCLITransport wraps the transport of the given client with the btpcliTransport.
-// serverURL is the original BTP CLI server URL; sensitive headers are only forwarded to the same origin.
+var errCrossOriginRedirect = errors.New("refusing BTP CLI redirect to a different origin")
+
+// injectBTPCLITransport copies the client and restricts redirects to the BTP CLI server origin.
 func injectBTPCLITransport(client *http.Client, serverURL *url.URL) *http.Client {
+	wrapped := *client
 	parentTransport := http.DefaultTransport
 
 	if client.Transport != nil {
 		parentTransport = client.Transport
 	}
 
-	client.Transport = &btpcliTransport{transport: parentTransport, serverURL: serverURL}
-	return client
+	wrapped.Transport = &btpcliTransport{transport: parentTransport, serverURL: serverURL}
+	checkRedirect := client.CheckRedirect
+	wrapped.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		// Reject the request entirely: 307/308 redirects can also replay login credentials in the body.
+		if serverURL == nil || !sameOrigin(req.URL, serverURL) {
+			return errCrossOriginRedirect
+		}
+		if checkRedirect != nil {
+			return checkRedirect(req, via)
+		}
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return nil
+	}
+	return &wrapped
 }
 
 // btpcliTransport implements the http.RoundTripper interface. Its purpose is to copy headers from parent

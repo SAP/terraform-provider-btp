@@ -143,8 +143,14 @@ func TestBTPCLITransport_CrossOriginRedirect(t *testing.T) {
 			assert.NoError(t, err)
 
 			res, err := client.Do(req)
-			assert.NoError(t, err)
-			assert.Equal(t, http.StatusOK, res.StatusCode)
+			if res != nil {
+				defer func() {
+					if err := res.Body.Close(); err != nil {
+						t.Errorf("close response body: %v", err)
+					}
+				}()
+			}
+			assert.ErrorIs(t, err, errCrossOriginRedirect)
 
 			assert.False(t, headerReceived, "header %q must NOT be forwarded to a cross-origin redirect target", hdr.key)
 		})
@@ -176,8 +182,14 @@ func TestBTPCLITransport_NilServerURL(t *testing.T) {
 	assert.NoError(t, err)
 
 	res, err := client.Do(req)
-	assert.NoError(t, err)
-	assert.Equal(t, http.StatusOK, res.StatusCode)
+	if res != nil {
+		defer func() {
+			if err := res.Body.Close(); err != nil {
+				t.Errorf("close response body: %v", err)
+			}
+		}()
+	}
+	assert.ErrorIs(t, err, errCrossOriginRedirect)
 
 	assert.False(t, headerReceived, "headers must NOT be forwarded when serverURL is nil")
 }
