@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: "go.mod"
@@ -46,7 +46,7 @@ jobs:
     name: Docu Generation
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
         with:
           terraform_version: ${{ env.LATEST_TF_VERSION }}
@@ -66,7 +66,7 @@ jobs:
     name: Go Fix
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v6.2.0
         with:
           go-version-file: "go.mod"
@@ -82,7 +82,7 @@ jobs:
     name: Fixture Drift Detection
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - run: .github/scripts/fixtureDriftDetect.sh btp/provider/fixtures/
@@ -109,7 +109,7 @@ jobs:
       run_internal:    ${{ steps.filter.outputs.run_internal }}
       provider_filter: ${{ steps.filter.outputs.provider_filter }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -183,7 +183,7 @@ jobs:
           - "1.16.*"
           - "1.17.*"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.compute-test-filter.outputs.run_provider == 'true'
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         if: needs.compute-test-filter.outputs.run_provider == 'true'
@@ -248,7 +248,7 @@ jobs:
           TEST_FILTER: ${{ steps.filters.outputs.misc }}
         run: go test -v -timeout=900s -parallel=16 -coverprofile=cover-misc.out -run "$TEST_FILTER" ./btp/provider/
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: needs.compute-test-filter.outputs.run_provider == 'true' && matrix.terraform == env.LATEST_TF_VERSION
         with:
           name: coverage-provider
@@ -264,7 +264,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.compute-test-filter.outputs.run_internal == 'true'
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         if: needs.compute-test-filter.outputs.run_internal == 'true'
@@ -275,7 +275,7 @@ jobs:
         if: needs.compute-test-filter.outputs.run_internal == 'true'
       - run: go test -v -timeout=120s -parallel=16 -cover -coverprofile=cover-internal.out ./internal/...
         if: needs.compute-test-filter.outputs.run_internal == 'true'
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: needs.compute-test-filter.outputs.run_internal == 'true'
         with:
           name: coverage-internal
@@ -295,12 +295,12 @@ jobs:
     outputs:
       coverage_produced: ${{ steps.merge.outputs.coverage_produced }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: "go.mod"
           cache: false
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: coverage-*
           merge-multiple: true
@@ -318,7 +318,7 @@ jobs:
             gocovmerge $files > cover.out
             echo "coverage_produced=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.merge.outputs.coverage_produced == 'true'
         with:
           name: coverage-report
@@ -338,10 +338,10 @@ jobs:
     environment:
       name: btp
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: coverage-report
       - name: SonarCloud Scan
