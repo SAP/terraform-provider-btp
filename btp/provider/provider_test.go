@@ -14,6 +14,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/action"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
+	"github.com/hashicorp/terraform-plugin-framework/ephemeral"
 	"github.com/hashicorp/terraform-plugin-framework/function"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
@@ -660,6 +661,7 @@ func TestProvider_HasResources(t *testing.T) {
 		"btp_subaccount_security_settings",
 		"btp_subaccount_service_instance",
 		"btp_subaccount_service_binding",
+		"btp_subaccount_service_binding_wo_credentials",
 		"btp_subaccount_service_broker",
 		"btp_subaccount_subscription",
 		"btp_subaccount_trust_configuration",
@@ -892,6 +894,31 @@ func TestProvider_HasActions(t *testing.T) {
 	}
 
 	assert.ElementsMatch(t, expectedActions, registeredActions)
+}
+
+func TestProvider_HasEphemeralResources(t *testing.T) {
+	expectedEphemeralResources := []string{
+		"btp_subaccount_service_binding_credentials",
+	}
+
+	ctx := context.Background()
+
+	ephemeralProvider, ok := New().(provider.ProviderWithEphemeralResources)
+	if !ok {
+		t.Fatalf("provider does not implement ProviderWithEphemeralResources")
+	}
+
+	var registered []string
+
+	for _, ephemeralFunc := range ephemeralProvider.EphemeralResources(ctx) {
+		var resp ephemeral.MetadataResponse
+
+		ephemeralFunc().Metadata(ctx, ephemeral.MetadataRequest{ProviderTypeName: "btp"}, &resp)
+
+		registered = append(registered, resp.TypeName)
+	}
+
+	assert.ElementsMatch(t, expectedEphemeralResources, registered)
 }
 
 func TestResolveWithEnv(t *testing.T) {
