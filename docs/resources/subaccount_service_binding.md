@@ -3,7 +3,8 @@ page_title: "btp_subaccount_service_binding Resource - terraform-provider-btp"
 subcategory: ""
 description: |-
   Creates a service binding, i.e. generates access details to consume a service.
-  Tip:
+  ~> Warning: This resource stores the binding credentials in Terraform state. Consider using btp_subaccount_service_binding_wo_credentials together with the btp_subaccount_service_binding_credentials ephemeral resource instead, which avoids persisting sensitive credentials in state.
+  Prerequisites
   You must be assigned to the admin or the service administrator role of the subaccount.
 ---
 
@@ -11,8 +12,10 @@ description: |-
 
 Creates a service binding, i.e. generates access details to consume a service.
 
-__Tip:__
-You must be assigned to the admin or the service administrator role of the subaccount.
+~> **Warning:** This resource stores the binding credentials in Terraform state. Consider using `btp_subaccount_service_binding_wo_credentials` together with the `btp_subaccount_service_binding_credentials` ephemeral resource instead, which avoids persisting sensitive credentials in state.
+
+### Prerequisites
+* You must be assigned to the **admin** or the **service administrator** role of the subaccount.
 
 ## Example Usage
 
@@ -55,7 +58,7 @@ resource "btp_subaccount_service_binding" "my_parameterized_binding" {
 - `bind_resource` (Map of String) Contains the resources associated with the binding.
 - `context` (String) The contextual data for the resource.
 - `created_date` (String) The date and time when the resource was created in [RFC3339](https://www.ietf.org/rfc/rfc3339.txt) format.
-- `credentials` (String, Sensitive) The credentials to access the binding.
+- `credentials` (String, Sensitive, Deprecated) The credentials to access the binding.
 - `id` (String) The ID of the service binding.
 - `last_modified` (String) The date and time when the resource was last modified in [RFC3339](https://www.ietf.org/rfc/rfc3339.txt) format.
 - `ready` (Boolean) Shows whether the service binding is ready.

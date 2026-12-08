@@ -12,6 +12,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/action"
+	"github.com/hashicorp/terraform-plugin-framework/ephemeral"
 	"github.com/hashicorp/terraform-plugin-framework/function"
 	"github.com/hashicorp/terraform-plugin-framework/list"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -367,6 +368,7 @@ func (p *btpcliProvider) Configure(ctx context.Context, req provider.ConfigureRe
 	resp.ResourceData = client
 	resp.ListResourceData = client
 	resp.ActionData = client
+	resp.EphemeralResourceData = client
 }
 
 // Resources - Defines provider resources
@@ -414,7 +416,15 @@ func (p *btpcliProvider) Resources(ctx context.Context) []func() resource.Resour
 		newSubaccountDestinationCertificateResource,
 		newSubaccountDestinationGenericResource,
 		newDisasterRecoverySubaccountPairResource,
+		newSubaccountServiceBindingWoCredentialsResource,
 	}, betaResources...)
+}
+
+// EphemeralResources defines the ephemeral resources implemented in the provider.
+func (p *btpcliProvider) EphemeralResources(_ context.Context) []func() ephemeral.EphemeralResource {
+	return []func() ephemeral.EphemeralResource{
+		newSubaccountServiceBindingCredentialsEphemeral,
+	}
 }
 
 // DataSources - Defines provider data sources
