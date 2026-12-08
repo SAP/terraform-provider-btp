@@ -3,9 +3,8 @@ page_title: "btp_subaccount_service_binding Resource - terraform-provider-btp"
 subcategory: ""
 description: |-
   Creates a service binding, i.e. generates access details to consume a service.
-  Attention:
-  This resource stores the binding credentials in Terraform state. Consider using btp_subaccount_service_binding_wo_credentials together with the btp_subaccount_service_binding_credentials ephemeral resource instead, which avoids persisting sensitive credentials in state.
-  Tip:
+  ~> Warning: This resource stores the binding credentials in Terraform state. Consider using btp_subaccount_service_binding_wo_credentials together with the btp_subaccount_service_binding_credentials ephemeral resource instead, which avoids persisting sensitive credentials in state.
+  Prerequisites
   You must be assigned to the admin or the service administrator role of the subaccount.
 ---
 
@@ -13,11 +12,10 @@ description: |-
 
 Creates a service binding, i.e. generates access details to consume a service.
 
-__Attention:__
-This resource stores the binding credentials in Terraform state. Consider using `btp_subaccount_service_binding_wo_credentials` together with the `btp_subaccount_service_binding_credentials` ephemeral resource instead, which avoids persisting sensitive credentials in state.
+~> **Warning:** This resource stores the binding credentials in Terraform state. Consider using `btp_subaccount_service_binding_wo_credentials` together with the `btp_subaccount_service_binding_credentials` ephemeral resource instead, which avoids persisting sensitive credentials in state.
 
-__Tip:__
-You must be assigned to the admin or the service administrator role of the subaccount.
+### Prerequisites
+* You must be assigned to the **admin** or the **service administrator** role of the subaccount.
 
 ## Example Usage
 

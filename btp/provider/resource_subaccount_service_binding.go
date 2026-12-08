@@ -48,13 +48,10 @@ func (rs *subaccountServiceBindingResource) Configure(_ context.Context, req res
 
 func (rs *subaccountServiceBindingResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: `Creates a service binding, i.e. generates access details to consume a service.
-
-__Attention:__
-This resource stores the binding credentials in Terraform state. Consider using ` + "`btp_subaccount_service_binding_wo_credentials`" + ` together with the ` + "`btp_subaccount_service_binding_credentials`" + ` ephemeral resource instead, which avoids persisting sensitive credentials in state.
-
-__Tip:__
-You must be assigned to the admin or the service administrator role of the subaccount.`,
+		MarkdownDescription: "Creates a service binding, i.e. generates access details to consume a service.\n\n" +
+			"~> **Warning:** This resource stores the binding credentials in Terraform state. Consider using `btp_subaccount_service_binding_wo_credentials` together with the `btp_subaccount_service_binding_credentials` ephemeral resource instead, which avoids persisting sensitive credentials in state.\n\n" +
+			"### Prerequisites\n" +
+			"* You must be assigned to the **admin** or the **service administrator** role of the subaccount.",
 		Attributes: map[string]schema.Attribute{
 			"subaccount_id": schema.StringAttribute{
 				MarkdownDescription: "The ID of the subaccount.",
