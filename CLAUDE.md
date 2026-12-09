@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is the official Terraform Provider for SAP Business Technology Platform (SAP BTP). It uses the HashiCorp Terraform Plugin Framework to expose SAP BTP resources, data sources, list resources, provider functions, and actions.
+This is the official Terraform Provider for SAP Business Technology Platform (SAP BTP). It uses the HashiCorp Terraform Plugin Framework to expose SAP BTP resources, data sources, list resources, ephemeral resources, provider functions, and actions.
 
 ## Essential Commands
 
@@ -24,7 +24,7 @@ Build and development:
 Testing:
 - `make test` - Run unit tests with coverage (tagged tests included)
 - `make testacc` - Run acceptance tests (requires `TF_ACC=1`, long-running, needs live BTP credentials)
-- `go test -v -run TestResourceSubaccountServiceInstance ./btp/provider/` - Run specific test
+- `go test -v -run TestResourceSubaccountServiceInstance ./btp/provider/resources/` - Run specific test
 
 Development setup:
 - Configure Terraform CLI dev override in `~/.terraformrc` (Mac/Linux) or `%APPDATA%/terraform.rc` (Windows):
@@ -49,29 +49,55 @@ Pre-commit hooks (via Lefthook):
 ### Code Organization
 
 ```
-├── main.go                          # Provider server entrypoint
-├── btp/provider/                    # Core provider implementation
-│   ├── provider.go                  # Provider schema and configuration
-│   ├── resource_<scope>_<entity>.go # Resource implementations (CRUD)
-│   ├── datasource_<scope>_<entity>.go # Data source implementations (read-only)
-│   ├── list_resource_<scope>_<entity>.go # List resources (Terraform 1.14+, read-only lists)
-│   ├── function_<name>.go           # Provider functions (pure transformation helpers)
-│   ├── action_<name>.go             # Terraform actions (imperative operations)
-│   ├── type_<scope>_<entity>.go    # Type models for schema translation
-│   ├── *_test.go                   # Tests (paired with implementations)
-│   └── helper*.go                  # Shared utilities
+├── main.go                                    # Provider server entrypoint
+├── btp/provider/                              # Core provider package
+│   ├── provider.go                            # Provider schema and configuration
+│   ├── resources/                             # package resources - CRUD resource implementations
+│   │   ├── registry.go                        # Registers all resources via All()
+│   │   ├── resource_<scope>_<entity>.go       # Resource implementations
+│   │   ├── *_test.go                          # Paired tests
+│   │   └── fixtures/                          # VCR cassette recordings
+│   ├── datasources/                           # package datasources - read-only data sources
+│   │   ├── registry.go                        # Registers all data sources via All()
+│   │   ├── datasource_<scope>_<entity>.go
+│   │   ├── *_test.go
+│   │   └── fixtures/
+│   ├── listresources/                         # package listresources - Terraform 1.14+ list resources
+│   │   ├── registry.go
+│   │   ├── list_resource_<scope>_<entity>.go
+│   │   ├── *_test.go
+│   │   └── fixtures/
+│   ├── functions/                             # package functions - pure transformation helpers
+│   │   ├── registry.go
+│   │   └── function_<name>.go
+│   ├── actions/                               # package actions - imperative operations
+│   │   ├── registry.go
+│   │   ├── action_<name>.go
+│   │   ├── *_test.go
+│   │   └── fixtures/
+│   ├── ephemeral/                             # package ephemeral - ephemeral resources
+│   │   ├── registry.go
+│   │   ├── ephemeral_<scope>_<entity>.go
+│   │   ├── *_test.go
+│   │   └── fixtures/
+│   ├── model/                                 # package model - type models for schema translation
+│   │   └── type_<scope>_<entity>.go
+│   ├── helpers/                               # package helpers - shared utilities
+│   │   └── helper*.go
+│   └── testhelpers/                           # package testhelpers - shared test infrastructure
+│       └── testhelpers.go
 ├── internal/
-│   ├── btpcli/                     # SAP BTP API client facade (HTTP abstraction)
-│   ├── tfutils/                    # Terraform + Go helper utilities
-│   ├── validation/                 # Centralized schema validators
-│   └── version/                    # Provider version utilities
-├── docs/                           # Generated documentation (DO NOT EDIT MANUALLY)
-├── templates/                      # Doc generation templates
-├── examples/                       # Terraform configuration examples
-├── tests/
-│   ├── integration-test/           # Integration test scenarios
-│   └── regression-test/            # Regression test scenarios
-└── regression-test/                # Regression test scenarios (legacy location)
+│   ├── btpcli/                                # SAP BTP API client facade (HTTP abstraction)
+│   ├── btpclisession/                         # BTP CLI session management
+│   ├── tfutils/                               # Terraform + Go helper utilities
+│   ├── validation/                            # Centralized schema validators
+│   └── version/                              # Provider version utilities
+├── docs/                                      # Generated documentation (DO NOT EDIT MANUALLY)
+├── templates/                                 # Doc generation templates
+├── examples/                                  # Terraform configuration examples
+└── tests/
+    ├── integration-test/                      # Integration test scenarios
+    └── regression-test/                       # Regression test scenarios
 ```
 
 ### Naming Conventions
@@ -80,14 +106,19 @@ Files:
 - Resources: `resource_<scope>_<entity>.go` (e.g., `resource_subaccount_service_instance.go`)
 - Data sources: `datasource_<scope>_<entity>.go` (e.g., `datasource_globalaccount_entitlements.go`)
 - List resources: `list_resource_<scope>_<entity>.go` (e.g., `list_resource_subaccount.go`)
+- Ephemeral resources: `ephemeral_<scope>_<entity>.go` (e.g., `ephemeral_subaccount_service_binding_credentials.go`)
 - Provider functions: `function_<name>.go` (e.g., `function_extract_cf_api_url.go`)
 - Actions: `action_<name>.go` (e.g., `action_restore_subaccount.go`)
-- Types: `type_<scope>_<entity>.go` or camelCase for hierarchical types (e.g., `type_directoryHierarchy.go`)
+- Types (in `model/`): `type_<scope>_<entity>.go` or camelCase for hierarchical types (e.g., `type_directoryHierarchy.go`)
 - Tests: Add `_test.go` suffix to match implementation file
 
 Scopes: `globalaccount`, `directory`, `subaccount`
 
 ### Key Architectural Patterns
+
+**Sub-package Registration:**
+- Each sub-package (`resources`, `datasources`, `listresources`, `functions`, `actions`, `ephemeral`) exposes an `All()` function in its `registry.go`
+- `provider.go` calls these `All()` functions to register all components with the Terraform framework
 
 **API Interaction:**
 - All BTP API calls go through `internal/btpcli` - avoid raw HTTP in resource/datasource files
@@ -98,28 +129,33 @@ Scopes: `globalaccount`, `directory`, `subaccount`
 - Validate early with framework validators and `internal/validation`
 - Mark sensitive fields with `Sensitive: true`
 - Use nested attributes for structured data (avoid JSON strings)
+- Type models live in `btp/provider/model/` and are shared across sub-packages
 
 **Resource Implementation:**
-- **Resources** (CRUD): Copy an analogous `resource_*.go` file, implement Create/Read/Update/Delete
-- **List Resources** (Terraform 1.14+): Copy an analogous `list_resource_*.go` file, implement `list.ListResource` interface
-  - List resources are read-only, optimize for listing/filtering entities
+- **Resources** (CRUD): Copy an analogous file in `btp/provider/resources/`, implement Create/Read/Update/Delete
+- **Data Sources** (read-only): Copy an analogous file in `btp/provider/datasources/`
+- **List Resources** (Terraform 1.14+): Copy an analogous file in `btp/provider/listresources/`, implement `list.ListResource` interface
+  - Read-only, optimized for listing/filtering entities
   - Must match managed resource TypeName (e.g., `btp_subaccount`)
   - Implement `ListResourceConfigSchema()` and `List()` methods
-  - Support filtering via schema attributes
-- **Provider Functions**: Copy an analogous `function_*.go` file, implement `function.Function` interface
+- **Ephemeral Resources**: Copy an analogous file in `btp/provider/ephemeral/`, implement `ephemeral.EphemeralResource` interface
+  - Short-lived credentials or values not stored in state
+- **Provider Functions**: Copy an analogous file in `btp/provider/functions/`, implement `function.Function` interface
   - Pure transformation helpers (e.g., parse Cloud Foundry or Kyma environment labels)
   - No side effects; implement `Metadata()`, `Definition()`, and `Run()` methods
-- **Actions**: Copy an analogous `action_*.go` file, implement `action.Action` interface
+- **Actions**: Copy an analogous file in `btp/provider/actions/`, implement `action.Action` interface
   - Imperative operations that don't map to standard CRUD (e.g., restore a subaccount)
   - Implement `Metadata()`, `Schema()`, `Run()`, and `ConfigValidators()` methods
+- After adding any new component, register it in the sub-package's `registry.go`
 - Include comprehensive schema with validators, plan modifiers, and timeouts
 - Add corresponding `_test.go` with happy path + error cases + import test
 
 **Testing:**
 - Uses `terraform-plugin-testing` framework
-- VCR (go-vcr) recordings in `fixtures/` reduce live API dependency
-- Test naming: `TestResource<Name>` or `TestDataSource<Name>`
-- Include import state verification in tests
+- VCR (go-vcr) recordings in each sub-package's `fixtures/` directory reduce live API dependency
+- Shared test infrastructure is in `btp/provider/testhelpers/` (package `testhelpers`)
+- Test naming: `TestResource<Name>`, `TestDataSource<Name>`, etc.
+- Include import state verification in resource tests
 
 ## Documentation Generation
 
@@ -130,18 +166,20 @@ Scopes: `globalaccount`, `directory`, `subaccount`
 
 ## Development Workflow
 
-1. Start with similar existing resource/datasource/list_resource/function/action as template
-2. Implement schema with proper types, validators, descriptions
-3. Add CRUD/List logic delegating to `internal/btpcli`
-4. Write tests in `*_test.go` with VCR fixtures
-5. **MANDATORY after every change:**
+1. Identify the right sub-package (`resources/`, `datasources/`, `listresources/`, `functions/`, `actions/`, `ephemeral/`)
+2. Copy a similar existing file in that sub-package as a template
+3. Implement schema with proper types, validators, descriptions; type models go in `model/`
+4. Register the new component in the sub-package's `registry.go`
+5. Add CRUD/List logic delegating to `internal/btpcli`
+6. Write tests in `*_test.go` using `testhelpers.SetupVCR` with fixtures in the sub-package's `fixtures/` dir
+7. **MANDATORY after every change:**
    - `make lint` - Fix any linting issues
    - `make fix` - Apply automatic fixes
    - `make build` - Verify compilation succeeds
-6. Test: `make test`
-7. Generate docs: `make generate`
-8. Install locally: `make install`
-9. Verify with example: `cd examples/provider/ && terraform validate`
+8. Test: `make test`
+9. Generate docs: `make generate`
+10. Install locally: `make install`
+11. Verify with example: `cd examples/provider/ && terraform validate`
 
 ## Commit Conventions
 
@@ -154,32 +192,34 @@ Follow [Conventional Commits](https://www.conventionalcommits.org/):
 
 ## Common Pitfalls
 
-1. **Package declarations**: Each Go file has exactly ONE `package` declaration. When editing existing files, preserve the existing package line - never duplicate it.
+1. **Package declarations**: Each Go file belongs to its sub-package (e.g., `package resources`, `package datasources`). Never duplicate the package line and never use `package provider` in sub-package files.
 
-2. **Dev overrides**: When using local dev overrides, do NOT run `terraform init` - it's unnecessary and will error.
+2. **Registry registration**: After adding a new resource/datasource/etc., always add its constructor to the sub-package's `registry.go` `All()` function or it won't be registered with the provider.
 
-3. **Test failures**: If acceptance tests fail, ensure:
+3. **Dev overrides**: When using local dev overrides, do NOT run `terraform init` - it's unnecessary and will error.
+
+4. **Test failures**: If acceptance tests fail, ensure:
    - `BTP_USERNAME` and `BTP_PASSWORD` env vars are set
-   - VCR fixtures exist or test is marked for live API calls
+   - VCR fixtures exist in the sub-package's `fixtures/` dir or test is marked for live API calls
    - Timeout is sufficient for long-running operations
 
-4. **Generated docs**: Changes to `docs/*.md` will be overwritten. Update code comments and run `make generate`.
+5. **Generated docs**: Changes to `docs/*.md` will be overwritten. Update code comments and run `make generate`.
 
-5. **Error handling**: Always return diagnostics via `resp.Diagnostics.Append()` - never panic in provider code.
+6. **Error handling**: Always return diagnostics via `resp.Diagnostics.Append()` - never panic in provider code.
 
-6. **Schema stability**: Keep attribute names stable across versions. Use deprecation warnings for schema changes.
+7. **Schema stability**: Keep attribute names stable across versions. Use deprecation warnings for schema changes.
 
 ## Testing Strategy
 
-- Unit tests: Fast, use VCR recordings where possible
+- Unit tests: Fast, use VCR recordings in each sub-package's `fixtures/` dir
 - Acceptance tests: Slower, may require live BTP account
 - Integration tests: In `tests/integration-test/` folder, full Terraform scenarios
-- Regression tests: In `tests/regression-test/` and `regression-test/` folders
+- Regression tests: In `tests/regression-test/` folder
 
 VCR setup in tests:
 ```go
-rec, user := setupVCR(t, "fixtures/resource_subaccount_service_instance.wo_parameters")
-defer stopQuietly(rec)
+rec, user := testhelpers.SetupVCR(t, "fixtures/resource_subaccount_service_instance.wo_parameters")
+defer testhelpers.StopQuietly(rec)
 ```
 
 ## Security Considerations
