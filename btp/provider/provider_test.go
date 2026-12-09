@@ -2,7 +2,6 @@ package provider
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -24,16 +23,10 @@ import (
 	testingResource "github.com/hashicorp/terraform-plugin-testing/helper/resource"
 
 	"github.com/SAP/terraform-provider-btp/internal/btpcli"
-	"github.com/SAP/terraform-provider-btp/internal/validation/uuidvalidator"
 
 	"github.com/stretchr/testify/assert"
 	"gopkg.in/dnaeon/go-vcr.v3/cassette"
 	"gopkg.in/dnaeon/go-vcr.v3/recorder"
-)
-
-var (
-	regexpValidRFC3999Format = regexp.MustCompile(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z`)
-	regexpValidUUID          = uuidvalidator.UuidRegexp
 )
 
 type TestUser struct {
@@ -52,37 +45,6 @@ var redactedTestUser = TestUser{
 	Issuer:    "identity.provider.test",
 	Firstname: "John",
 	Lastname:  "Doe",
-}
-
-var testGlobalAccount = getenv("BTP_GLOBALACCOUNT", "terraformintcanary")
-
-func getenv(key, fallback string) string {
-	value := os.Getenv(key)
-	if len(value) == 0 {
-		return fallback
-	}
-	return value
-}
-
-func hclProviderFor(user TestUser) string {
-	return hclProvider("https://canary.cli.btp.int.sap", user)
-}
-
-func hclProviderForCLIServerAt(cliServerURL string) string {
-	return hclProvider(cliServerURL, redactedTestUser)
-}
-
-func hclProvider(cliServerURL string, user TestUser) string {
-	// TODO replace credentials with serviceuser credentials
-	return fmt.Sprintf(`
-provider "btp" {
-    cli_server_url = "%s"
-    globalaccount  = "%s"
-    username       = "%s"
-    password       = "%s"
-    idp            = "%s"
-}
-    `, cliServerURL, testGlobalAccount, user.Username, user.Password, user.Idp)
 }
 
 func getProviders(httpClient *http.Client) map[string]func() (tfprotov6.ProviderServer, error) {
@@ -319,24 +281,6 @@ func convertFirstLetterToUpperCase(stringToConvert string) (convertedString stri
 	runes[0] = unicode.ToUpper(runes[0])
 	convertedString = string(runes)
 	return
-}
-
-func containsCheckFunc(expectedSubString string) testingResource.CheckResourceAttrWithFunc {
-	return func(value string) error {
-		if !strings.Contains(value, expectedSubString) {
-			return fmt.Errorf("expected value containing '%s', got: %s", expectedSubString, value)
-		}
-		return nil
-	}
-}
-
-func notContainsCheckFunc(unexpectedSubString string) testingResource.CheckResourceAttrWithFunc {
-	return func(value string) error {
-		if strings.Contains(value, unexpectedSubString) {
-			return fmt.Errorf("expected value NOT containing '%s', got: %s", unexpectedSubString, value)
-		}
-		return nil
-	}
 }
 
 func TestConcurrentSessionRequestOptions(t *testing.T) {

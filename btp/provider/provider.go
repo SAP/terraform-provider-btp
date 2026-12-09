@@ -25,6 +25,12 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
+	"github.com/SAP/terraform-provider-btp/btp/provider/actions"
+	"github.com/SAP/terraform-provider-btp/btp/provider/datasources"
+	btpephemeral "github.com/SAP/terraform-provider-btp/btp/provider/ephemeral"
+	"github.com/SAP/terraform-provider-btp/btp/provider/functions"
+	"github.com/SAP/terraform-provider-btp/btp/provider/listresources"
+	"github.com/SAP/terraform-provider-btp/btp/provider/resources"
 	"github.com/SAP/terraform-provider-btp/internal/btpcli"
 	"github.com/SAP/terraform-provider-btp/internal/version"
 )
@@ -71,6 +77,8 @@ func NewWithActionsAndClient(httpClient *http.Client) provider.ProviderWithActio
 	return &btpcliProvider{httpClient: httpClient}
 }
 
+// NewWithBetaFeatures creates a provider instance with beta features enabled.
+// Intended for testing only.
 func NewWithBetaFeatures(httpClient *http.Client) provider.Provider {
 	return &btpcliProvider{httpClient: httpClient, betaFeaturesEnabled: true}
 }
@@ -376,209 +384,32 @@ func (p *btpcliProvider) Configure(ctx context.Context, req provider.ConfigureRe
 }
 
 // Resources - Defines provider resources
-func (p *btpcliProvider) Resources(ctx context.Context) []func() resource.Resource {
-	betaResources := []func() resource.Resource{
-		//Beta resources should be excluded from sonar scan.
-		//If you add them to production code, remove them from sonar exclusion list
-	}
-
-	if !p.betaFeaturesEnabled {
-		betaResources = nil
-	}
-
-	return append([]func() resource.Resource{
-		newDirectoryApiCredentialResource,
-		newDirectoryResource,
-		newDirectoryEntitlementResource,
-		newDirectoryRoleCollectionAssignmentResource,
-		newDirectoryRoleCollectionResource,
-		newGlobalaccountApiCredentialResource,
-		newGlobalaccountResourceProviderResource,
-		newGlobalaccountRoleCollectionAssignmentResource,
-		newGlobalaccountRoleCollectionResource,
-		newGlobalaccountSecuritySettingsResource,
-		newGlobalaccountTrustConfigurationResource,
-		newSubaccountApiCredentialResource,
-		newSubaccountDestinationFragmentResource,
-		newSubaccountEntitlementResource,
-		newSubaccountEnvironmentInstanceResource,
-		newSubaccountResource,
-		newSubaccountRoleCollectionAssignmentResource,
-		newSubaccountRoleCollectionResource,
-		newSubaccountRoleCollectionRoleResource,
-		newSubaccountRoleCollectionBaseResource,
-		newSubaccountSecuritySettingsResource,
-		newSubaccountServiceBindingResource,
-		newSubaccountServiceBrokerResource,
-		newSubaccountServiceInstanceResource,
-		newSubaccountSubscriptionResource,
-		newSubaccountTrustConfigurationResource,
-		newDirectoryRoleResource,
-		newGlobalaccountRoleResource,
-		newSubaccountRoleResource,
-		newSubaccountDestinationResource,
-		newSubaccountDestinationCertificateResource,
-		newSubaccountDestinationGenericResource,
-		newDisasterRecoverySubaccountPairResource,
-		newSubaccountServiceBindingWoCredentialsResource,
-	}, betaResources...)
+func (p *btpcliProvider) Resources(_ context.Context) []func() resource.Resource {
+	return resources.All()
 }
 
 // EphemeralResources defines the ephemeral resources implemented in the provider.
 func (p *btpcliProvider) EphemeralResources(_ context.Context) []func() ephemeral.EphemeralResource {
-	return []func() ephemeral.EphemeralResource{
-		newSubaccountServiceBindingCredentialsEphemeral,
-	}
+	return btpephemeral.All()
 }
 
 // DataSources - Defines provider data sources
-func (p *btpcliProvider) DataSources(ctx context.Context) []func() datasource.DataSource {
-	betaDataSources := []func() datasource.DataSource{
-		//Beta data sources should be excluded from sonar scan.
-		//If you add them to production code, remove them from sonar exclusion list
-		newDirectoryAppDataSource,
-		newDirectoryAppsDataSource,
-		newGlobalaccountAppDataSource,
-		newGlobalaccountAppsDataSource,
-		newGlobalaccountResourceProviderDataSource,
-		newGlobalaccountResourceProvidersDataSource,
-		newSubaccountServicePlatformDataSource,
-		newSubaccountServicePlatformsDataSource,
-	}
-
-	if !p.betaFeaturesEnabled {
-		betaDataSources = nil
-	}
-
-	return append([]func() datasource.DataSource{
-		newDirectoryDataSource,
-		newDirectoriesDataSource,
-		newDirectoryEntitlementDataSource,
-		newDirectoryEntitlementsDataSource,
-		newDirectoryLabelsDataSource,
-		newDirectoryRoleCollectionDataSource,
-		newDirectoryRoleCollectionsDataSource,
-		newDirectoryRoleDataSource,
-		newDirectoryRolesDataSource,
-		newDirectoryUserDataSource,
-		newDirectoryUsersDataSource,
-		newGlobalaccountDataSource,
-		newGlobalaccountWithHierarchyDataSource,
-		newGlobalaccountEntitlementsDataSource,
-		newGlobalaccountEntitlementsWithDcDataSource,
-		newGlobalaccountEntitlementWithDcDataSource,
-		newGlobalaccountRoleCollectionDataSource,
-		newGlobalaccountRoleCollectionsDataSource,
-		newGlobalaccountRoleDataSource,
-		newGlobalaccountRolesDataSource,
-		newGlobalaccountSecuritySettingsDataSource,
-		newGlobalaccountSecurityIdentityProviderDataSource,
-		newGlobalaccountSecurityIdentityProvidersDataSource,
-		newGlobalaccountTrustConfigurationDataSource,
-		newGlobalaccountTrustConfigurationsDataSource,
-		newGlobalaccountUserDataSource,
-		newGlobalaccountUsersDataSource,
-		newRegionsDataSource,
-		newSubaccountAppDataSource,
-		newSubaccountAppsDataSource,
-		newSubaccountDataSource,
-		newSubaccountEntitlementDataSource,
-		newSubaccountEntitlementsDataSource,
-		newSubaccountEnvironmentInstanceDataSource,
-		newSubaccountEnvironmentInstancesDataSource,
-		newSubaccountEnvironmentsDataSource,
-		newSubaccountLabelsDataSource,
-		newSubaccountRoleCollectionDataSource,
-		newSubaccountRoleCollectionsDataSource,
-		newSubaccountRoleCollectionRoleDataSource,
-		newSubaccountRoleCollectionRolesDataSource,
-		newSubaccountRoleCollectionBaseDataSource,
-		newSubaccountRoleCollectionBasesDataSource,
-		newSubaccountRoleDataSource,
-		newSubaccountRolesDataSource,
-		newSubaccountSecuritySettingsDataSource,
-		newSubaccountSecurityIdentityProviderDataSource,
-		newSubaccountSecurityIdentityProvidersDataSource,
-		newSubaccountServiceBindingDataSource,
-		newSubaccountServiceBindingsDataSource,
-		newSubaccountServiceBrokerDataSource,
-		newSubaccountServiceBrokersDataSource,
-		newSubaccountServiceInstanceDataSource,
-		newSubaccountServiceInstancesDataSource,
-		newSubaccountServiceOfferingDataSource,
-		newSubaccountServiceOfferingsDataSource,
-		newSubaccountServicePlanDataSource,
-		newSubaccountServicePlansDataSource,
-		newSubaccountSubscriptionDataSource,
-		newSubaccountSubscriptionsDataSource,
-		newSubaccountTrustConfigurationDataSource,
-		newSubaccountTrustConfigurationsDataSource,
-		newSubaccountUserDataSource,
-		newSubaccountUsersDataSource,
-		newSubaccountsDataSource,
-		newWhoamiDataSource,
-		newSubaccountDestinationCertificateDataSource,
-		newSubaccountDestinationCertificatesDataSource,
-		newSubaccountDestinationDataSource,
-		newSubaccountDestinationsDataSource,
-		newSubaccountDestinationTrustDataSource,
-		newSubaccountDestinationFragmentDataSource,
-		newSubaccountDestinationFragmentsDataSource,
-		newSubaccountDestinationsGenericDataSource,
-		newSubaccountDestinationsNamesDataSource,
-		newSubaccountDestinationGenericDataSource,
-		newDisasterRecoverySubaccountPairDataSource,
-	}, betaDataSources...)
+func (p *btpcliProvider) DataSources(_ context.Context) []func() datasource.DataSource {
+	return datasources.All(p.betaFeaturesEnabled)
 }
 
 func (p *btpcliProvider) Functions(_ context.Context) []func() function.Function {
-	return []func() function.Function{
-		NewExtractCfApiUrlFunction,
-		NewExtractCfOrgIdFunction,
-		NewExtractKymaApiServerUrlFunction,
-		NewExtractKymaKubeconfigUrlFunction,
-		NewDownloadKymaKubeconfigFunction,
-	}
+	return functions.All()
 }
 
 // ListResources defines the ListResources implemented in the provider.
 func (p *btpcliProvider) ListResources(_ context.Context) []func() list.ListResource {
-	return []func() list.ListResource{
-		NewGlobalaccountRoleListResource,
-		NewGlobalaccountResourceProviderListResource,
-		NewGlobalaccountRoleCollectionListResource,
-		NewDirectoryEntitlementListResource,
-		NewDirectoryRoleCollectionListResource,
-		NewSubaccountServiceBrokerListResource,
-		NewSubaccountServiceInstanceListResource,
-		NewSubaccountEnvironmentInstanceListResource,
-		NewSubaccountListResource,
-		NewGlobalaccountTrustConfigurationListResource,
-		NewSubaccountTrustConfigurationListResource,
-		NewSubaccountServiceBindingListResource,
-		NewSubaccountSecuritySettingsListResource,
-		NewGlobalaccountSecuritySettingsListResource,
-		NewDirectoryListResource,
-		NewDirectoryRoleListResource,
-		NewSubaccountDestinationGenericListResource,
-		NewSubaccountSubscriptionListResource,
-		NewSubaccountRoleCollectionListResource,
-		NewSubaccountRoleListResource,
-		NewSubaccountDestinationFragmentListResource,
-		NewSubaccountEntitlementListResource,
-		NewSubaccountRoleCollectionRoleListResource,
-		NewSubaccountRoleCollectionBaseListResource,
-		NewSubaccountRoleCollectionAssignmentListResource,
-	}
+	return listresources.All()
 }
 
 // ActionsResources defines the Terraform Actions implemented in the provider.
 func (p *btpcliProvider) Actions(_ context.Context) []func() action.Action {
-	return []func() action.Action{
-		NewRestoreSubaccountAction,
-		NewAddMeAsSubaccountAdminAction,
-		NewUpdateGlobalAccountAction,
-	}
+	return actions.All()
 }
 
 // resolveWithEnv returns the value and whether it came from the explicit
