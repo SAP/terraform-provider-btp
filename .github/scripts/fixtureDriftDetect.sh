@@ -55,6 +55,11 @@ if [[ -z "$pathspec" ]]; then
 	exit 1
 fi
 
+if [[ "$pathspec" == */ ]] && [[ ! -d "$pathspec" ]]; then
+  printf "\nSKIPPED: directory '$pathspec' does not exist, nothing to check\n\n"
+  exit 0
+fi
+
 for file in $pathspec*; do
   if [[ -f "$file" ]]; then
 	  found="true"

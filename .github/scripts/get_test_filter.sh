@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
-# Maps changed btp/provider/*.go files to a go test -run regex.
+# Maps changed btp/provider/**/*.go files to a go test -run regex.
 # Reads changed file paths from stdin, one per line.
 # Outputs a single regex string or "." (meaning: run everything).
 #
 # Usage:
-#   git diff --name-only origin/main...HEAD -- 'btp/provider/*.go' | bash .github/scripts/get_test_filter.sh
+#   git diff --name-only origin/main...HEAD -- 'btp/provider/**' | grep '\.go$' | bash .github/scripts/get_test_filter.sh
 #
-# Examples:
-#   resource_subaccount_entitlement.go   → TestResourceSubaccountEntitlement
-#   datasource_directory_role.go         → TestDataSourceDirectoryRole
-#   list_resource_subaccount.go          → TestSubaccountListResource
-#   action_restore_subaccount.go         → TestActionRestoreSubaccount
-#   helper_*.go / provider.go            → . (full suite, shared files affect everything)
+# Examples (new sub-package paths):
+#   btp/provider/resources/resource_subaccount_entitlement.go   → TestResourceSubaccountEntitlement
+#   btp/provider/datasources/datasource_directory_role.go       → TestDataSourceDirectoryRole
+#   btp/provider/listresources/list_resource_subaccount.go      → TestSubaccountListResource
+#   btp/provider/actions/action_restore_subaccount.go           → TestActionRestoreSubaccount
+#   btp/provider/helpers/helper.go                              → . (full suite)
+#   btp/provider/model/type_*.go                                → . (full suite)
+#   btp/provider/testhelpers/testhelpers.go                     → . (full suite)
+#   btp/provider/provider.go                                    → . (full suite)
 
 # Converts snake_case to PascalCase: sub_account_role → SubAccountRole
 to_pascal() {
@@ -36,8 +39,15 @@ while IFS= read -r file; do
       patterns+=("Test$(to_pascal "$name")ListResource")
       ;;
     action_*)      patterns+=("TestAction$(to_pascal "${base#action_}")")         ;;
+    function_download_kyma_kubeconfig*)
+      # Non-standard test names in this file — map explicitly
+      patterns+=("TestValidateKymaKubeconfigURLSyntax")
+      patterns+=("TestDenyPrivateIPs")
+      ;;
+    function_*)    patterns+=("TestFunction$(to_pascal "${base#function_}")")      ;;
+    ephemeral_*)   patterns+=("TestEphemeral$(to_pascal "${base#ephemeral_}")")    ;;
     *)
-      # helper_*, provider*, function_*, type_*, or anything else shared
+      # helper*, model/type_*, testhelpers, provider*, configure* or anything shared
       # → can't isolate, run everything
       echo "."
       exit 0
