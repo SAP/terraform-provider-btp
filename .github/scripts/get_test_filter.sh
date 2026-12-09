@@ -39,6 +39,11 @@ while IFS= read -r file; do
       patterns+=("Test$(to_pascal "$name")ListResource")
       ;;
     action_*)      patterns+=("TestAction$(to_pascal "${base#action_}")")         ;;
+    function_download_kyma_kubeconfig*)
+      # Non-standard test names in this file — map explicitly
+      patterns+=("TestValidateKymaKubeconfigURLSyntax")
+      patterns+=("TestDenyPrivateIPs")
+      ;;
     function_*)    patterns+=("TestFunction$(to_pascal "${base#function_}")")      ;;
     ephemeral_*)   patterns+=("TestEphemeral$(to_pascal "${base#ephemeral_}")")    ;;
     *)
