@@ -71,6 +71,10 @@ func NewWithActionsAndClient(httpClient *http.Client) provider.ProviderWithActio
 	return &btpcliProvider{httpClient: httpClient}
 }
 
+func NewWithBetaFeatures(httpClient *http.Client) provider.Provider {
+	return &btpcliProvider{httpClient: httpClient, betaFeaturesEnabled: true}
+}
+
 type btpcliProvider struct {
 	httpClient          *http.Client
 	betaFeaturesEnabled bool
