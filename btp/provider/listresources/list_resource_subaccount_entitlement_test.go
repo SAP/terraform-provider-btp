@@ -43,7 +43,7 @@ func TestSubaccountEntitlementListResource(t *testing.T) {
 					),
 
 					QueryResultChecks: []querycheck.QueryResultCheck{
-						querycheck.ExpectLength("btp_subaccount_entitlement.entitlement_list", 100),
+						querycheck.ExpectLength("btp_subaccount_entitlement.entitlement_list", 33),
 
 						querycheck.ExpectIdentity(
 							"btp_subaccount_entitlement.entitlement_list",
@@ -81,7 +81,7 @@ func TestSubaccountEntitlementListResource(t *testing.T) {
 					),
 
 					QueryResultChecks: []querycheck.QueryResultCheck{
-						querycheck.ExpectLength("btp_subaccount_entitlement.entitlement_list", 100),
+						querycheck.ExpectLength("btp_subaccount_entitlement.entitlement_list", 33),
 
 						// Verify full resource data is populated
 						querycheck.ExpectResourceKnownValues(
@@ -119,6 +119,10 @@ func TestSubaccountEntitlementListResource(t *testing.T) {
 								{
 									Path:       tfjsonpath.New("subaccount_id"),
 									KnownValue: knownvalue.StringRegexp(testhelpers.RegexpValidUUID),
+								},
+								{
+									Path:       tfjsonpath.New("state"),
+									KnownValue: knownvalue.StringExact("OK"),
 								},
 							},
 						),
