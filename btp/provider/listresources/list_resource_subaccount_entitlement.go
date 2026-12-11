@@ -171,7 +171,7 @@ func (r *subaccountEntitlementListResource) List(
 // findSubaccountAssignment returns the assignment of the plan to the given subaccount, or nil if the plan is not assigned to it.
 func findSubaccountAssignment(plan cis_entitlements.AssignedServicePlanResponseObject, subaccountID string) *cis_entitlements.AssignedServicePlanSubaccountDto {
 	for _, assignment := range plan.AssignmentInfo {
-		if assignment.EntityType == "SUBACCOUNT" && assignment.EntityId == subaccountID {
+		if assignment.EntityId == subaccountID {
 			return &assignment
 		}
 	}
