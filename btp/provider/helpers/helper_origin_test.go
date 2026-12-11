@@ -80,7 +80,29 @@ func TestSamlOriginMatches(t *testing.T) {
 			stateOrigin:  "iasproviderdevblr",
 			want:         true,
 		},
+		// Reproduces the scenario from issue #1802: mapping shared by several trusts
+		{
+			name:         "issue 1802 — origin matched in comma-joined idpDisplayName",
+			apiOrigin:    "MS-EntraId-platform,sap.custom",
+			samlEntityId: "",
+			stateOrigin:  "sap.custom",
+			want:         true,
+		},
+		{
+			name:         "issue 1802 — comma-joined idpDisplayName with whitespace",
+			apiOrigin:    "MS-EntraId-platform, sap.custom",
+			samlEntityId: "",
+			stateOrigin:  "sap.custom",
+			want:         true,
+		},
 		// No match cases
+		{
+			name:         "comma-joined idpDisplayName without the origin",
+			apiOrigin:    "MS-EntraId-platform,other",
+			samlEntityId: "",
+			stateOrigin:  "sap.custom",
+			want:         false,
+		},
 		{
 			name:         "different origin, no samlEntityId",
 			apiOrigin:    "other.accounts400.ondemand.com",
