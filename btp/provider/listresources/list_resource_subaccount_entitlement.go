@@ -133,8 +133,15 @@ func (r *subaccountEntitlementListResource) List(
 
 	stream.Results = func(push func(list.ListResult) bool) {
 
-		for _, service := range cliRes.EntitledServices {
+		// "EntitledServices" contains everything entitled to the parent, independent of the subaccount filter.
+		// Only "AssignedServices" holds what is actually assigned to the subaccount.
+		for _, service := range cliRes.AssignedServices {
 			for _, servicePlan := range service.ServicePlans {
+				assignment := findSubaccountAssignment(servicePlan, filter.SubaccountID.ValueString())
+				if assignment == nil {
+					continue
+				}
+
 				result := req.NewListResult(ctx)
 
 				result.Identity.SetAttribute(ctx, path.Root("subaccount_id"), filter.SubaccountID)
@@ -142,17 +149,32 @@ func (r *subaccountEntitlementListResource) List(
 				result.Identity.SetAttribute(ctx, path.Root("plan_name"), types.StringValue(servicePlan.Name))
 
 				if req.IncludeResource {
-					resEnt := model.SubaccountEntitlementListValueFrom(service, servicePlan, filter.SubaccountID.ValueString())
+					resEnt, diags := model.SubaccountEntitlementValueFrom(ctx, btpcli.UnfoldedAssignment{
+						Service:    service,
+						Plan:       servicePlan,
+						Assignment: *assignment,
+					})
+					result.Diagnostics.Append(diags...)
 
 					// Set the resource information on the result
-					result.Diagnostics.Append(result.Resource.Set(ctx, resEnt)...)
+					result.Diagnostics.Append(result.Resource.Set(ctx, &resEnt)...)
 				}
 
 				if !push(result) {
 					return
 				}
 			}
-
 		}
 	}
+}
+
+// findSubaccountAssignment returns the assignment of the plan to the given subaccount, or nil if the plan is not assigned to it.
+func findSubaccountAssignment(plan cis_entitlements.AssignedServicePlanResponseObject, subaccountID string) *cis_entitlements.AssignedServicePlanSubaccountDto {
+	for _, assignment := range plan.AssignmentInfo {
+		if assignment.EntityId == subaccountID {
+			return &assignment
+		}
+	}
+
+	return nil
 }
