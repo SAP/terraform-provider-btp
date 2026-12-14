@@ -30,8 +30,12 @@ func OriginMatches(apiOrigin, stateOrigin string) bool {
 // fallback we check whether the origin key is the first hostname label of the entity ID
 // URL (e.g. origin "myidp" matches samlEntityId "https://myidp.accounts400.ondemand.com").
 func SamlOriginMatches(apiOrigin, samlEntityId, stateOrigin string) bool {
-	if OriginMatches(apiOrigin, stateOrigin) {
-		return true
+	// A mapping shared by several trusts returns a comma-joined idpDisplayName,
+	// e.g. "MS-EntraId-platform,sap.custom" (see issue #1802).
+	for o := range strings.SplitSeq(apiOrigin, ",") {
+		if OriginMatches(strings.TrimSpace(o), stateOrigin) {
+			return true
+		}
 	}
 	u, err := url.Parse(samlEntityId)
 	if err != nil {
