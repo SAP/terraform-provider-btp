@@ -65,19 +65,29 @@ jobs:
           script: |
             const title = process.env.TITLE;
 
+            // Conventional commit title: <type>[(scope)][!]: <description>
+            const type = title.match(/^(\w+)(?:\([^)]*\))?!?:/)?.[1];
+
             let defaultLabels = [];
-            if (title.startsWith("feat:")) {
-              defaultLabels.push("enhancement");
-            } else if (title.startsWith("fix:")) {
-              defaultLabels.push("bug");
-            } else if (title.startsWith("docs:")) {
-              defaultLabels.push("documentation");
-            } else if (title.startsWith("test:")) {
-              defaultLabels.push("test setup", "internal", "ignore-for-release");
-            } else if (title.startsWith("refactor:")) {
-              defaultLabels.push("internal", "ignore-for-release", "refactoring");
-            } else {
-              defaultLabels.push("internal", "ignore-for-release");
+            switch (type) {
+              case "feat":
+                defaultLabels.push("enhancement");
+                break;
+              case "fix":
+                defaultLabels.push("bug");
+                break;
+              case "docs":
+                defaultLabels.push("documentation");
+                break;
+              case "test":
+                defaultLabels.push("test setup", "internal", "ignore-for-release");
+                break;
+              case "refactor":
+                defaultLabels.push("internal", "ignore-for-release", "refactoring");
+                break;
+              case "chore":
+              default:
+                defaultLabels.push("internal", "ignore-for-release");
             }
 
             await github.rest.issues.addLabels({
