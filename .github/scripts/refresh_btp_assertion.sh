@@ -14,7 +14,7 @@
 refresh_btp_assertion() {
   local audience="${1:-}"
   local min_validity="${MIN_VALIDITY:-120}"
-  local jwt payload exp now
+  local jwt payload exp now enc_audience
 
   # Make sure that nothing below can ever be traced into the log.
   { set +x; } 2>/dev/null
@@ -31,12 +31,14 @@ refresh_btp_assertion() {
     return 1
   fi
 
+  enc_audience=$(jq -rn --arg a "$audience" '$a|@uri')
+
   # The request token is passed via stdin (curl --config -) so it never shows up in the process list.
   jwt=$(printf 'header = "Authorization: Bearer %s"\n' "${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" |
-    curl -sSf --config - \
+    curl -sSf --retry 3 --config - \
       -H "Accept: application/json; api-version=2.0" \
       -H "Content-Type: application/json" \
-      "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${audience}" 2>/dev/null | jq -r '.value // empty') || jwt=""
+      "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${enc_audience}" 2>/dev/null | jq -r '.value // empty') || jwt=""
 
   if [ -z "$jwt" ]; then
     echo "::error::Failed to obtain a GitHub OIDC token" >&2

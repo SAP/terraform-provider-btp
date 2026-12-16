@@ -99,8 +99,7 @@ jobs:
 
             refresh_btp_assertion "https://${{ secrets.LIVE_BTP_IDP }}" || {
               echo "Could not refresh BTP assertion for attempt $i"
-              sleep $RETRY_DELAY
-              continue
+              break
             }
 
             tofu -chdir=${{ env.PATH_TO_TFSCRIPT }} apply \
@@ -149,8 +148,7 @@ jobs:
 
             refresh_btp_assertion "https://${{ secrets.LIVE_BTP_IDP }}" || {
               echo "Could not refresh BTP assertion for attempt $i"
-              sleep $RETRY_DELAY
-              continue
+              break
             }
 
             tofu -chdir=${{ env.PATH_TO_TFSCRIPT }} destroy \
