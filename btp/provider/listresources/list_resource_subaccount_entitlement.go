@@ -6,7 +6,6 @@ import (
 
 	"github.com/SAP/terraform-provider-btp/btp/provider/model"
 	"github.com/SAP/terraform-provider-btp/internal/btpcli"
-	"github.com/SAP/terraform-provider-btp/internal/btpcli/types/cis_entitlements"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/list"
 	"github.com/hashicorp/terraform-plugin-framework/list/schema"
@@ -78,10 +77,7 @@ func (r *subaccountEntitlementListResource) List(
 	stream *list.ListResultsStream,
 ) {
 
-	var (
-		filter subaccountEntitlementFilterType
-		cliRes cis_entitlements.EntitledAndAssignedServicesResponseObject
-	)
+	var filter subaccountEntitlementFilterType
 
 	if diags := req.Config.Get(ctx, &filter); diags.HasError() {
 		stream.Results = list.ListResultsStreamDiagnostics(diags)
@@ -113,12 +109,9 @@ func (r *subaccountEntitlementListResource) List(
 		return
 	}
 
-	if isParentGlobalAccount {
-		cliRes, _, err = r.client.Accounts.Entitlement.ListBySubaccount(ctx, filter.SubaccountID.ValueString())
-	} else {
-		cliRes, _, err = r.client.Accounts.Entitlement.ListBySubaccountWithDirectoryParent(ctx, filter.SubaccountID.ValueString(), parentId)
-	}
-
+	// The global account view can miss assignment records of legacy subaccounts (issue #1814), therefore the assignments
+	// are completed with the ones from the subaccount view, see btpcli.MergeSubaccountAssignments.
+	_, assignments, _, err := r.client.Accounts.Entitlement.ListAssignmentsBySubaccount(ctx, filter.SubaccountID.ValueString(), isParentGlobalAccount, parentId)
 	if err != nil {
 		var diags diag.Diagnostics
 		diags.AddError(
@@ -133,48 +126,26 @@ func (r *subaccountEntitlementListResource) List(
 
 	stream.Results = func(push func(list.ListResult) bool) {
 
-		// "EntitledServices" contains everything entitled to the parent, independent of the subaccount filter.
-		// Only "AssignedServices" holds what is actually assigned to the subaccount.
-		for _, service := range cliRes.AssignedServices {
-			for _, servicePlan := range service.ServicePlans {
-				assignment := findSubaccountAssignment(servicePlan, filter.SubaccountID.ValueString())
-				if assignment == nil {
-					continue
-				}
+		// Only the assignments of the subaccount are relevant, the catalog ("EntitledServices") of the parent contains everything
+		// that is entitled to it. Assignments taken from the subaccount view (see above) have no dates and no real state.
+		for _, assignment := range assignments {
+			result := req.NewListResult(ctx)
 
-				result := req.NewListResult(ctx)
+			result.Identity.SetAttribute(ctx, path.Root("subaccount_id"), filter.SubaccountID)
+			result.Identity.SetAttribute(ctx, path.Root("service_name"), types.StringValue(assignment.Service.Name))
+			result.Identity.SetAttribute(ctx, path.Root("plan_name"), types.StringValue(assignment.Plan.Name))
 
-				result.Identity.SetAttribute(ctx, path.Root("subaccount_id"), filter.SubaccountID)
-				result.Identity.SetAttribute(ctx, path.Root("service_name"), types.StringValue(service.Name))
-				result.Identity.SetAttribute(ctx, path.Root("plan_name"), types.StringValue(servicePlan.Name))
+			if req.IncludeResource {
+				resEnt, diags := model.SubaccountEntitlementValueFrom(ctx, assignment)
+				result.Diagnostics.Append(diags...)
 
-				if req.IncludeResource {
-					resEnt, diags := model.SubaccountEntitlementValueFrom(ctx, btpcli.UnfoldedAssignment{
-						Service:    service,
-						Plan:       servicePlan,
-						Assignment: *assignment,
-					})
-					result.Diagnostics.Append(diags...)
+				// Set the resource information on the result
+				result.Diagnostics.Append(result.Resource.Set(ctx, &resEnt)...)
+			}
 
-					// Set the resource information on the result
-					result.Diagnostics.Append(result.Resource.Set(ctx, &resEnt)...)
-				}
-
-				if !push(result) {
-					return
-				}
+			if !push(result) {
+				return
 			}
 		}
 	}
-}
-
-// findSubaccountAssignment returns the assignment of the plan to the given subaccount, or nil if the plan is not assigned to it.
-func findSubaccountAssignment(plan cis_entitlements.AssignedServicePlanResponseObject, subaccountID string) *cis_entitlements.AssignedServicePlanSubaccountDto {
-	for _, assignment := range plan.AssignmentInfo {
-		if assignment.EntityId == subaccountID {
-			return &assignment
-		}
-	}
-
-	return nil
 }

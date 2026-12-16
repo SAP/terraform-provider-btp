@@ -27,7 +27,7 @@ func TestDataSourceSubaccountEntitlements(t *testing.T) {
 					Config: testhelpers.HclProviderFor(user) + hclDatasourceSubaccountEntitlements("uut", "integration-test-acc-static"),
 					Check: resource.ComposeAggregateTestCheckFunc(
 						resource.TestMatchResourceAttr("data.btp_subaccount_entitlements.uut", "subaccount_id", testhelpers.RegexpValidUUID),
-						resource.TestCheckResourceAttr("data.btp_subaccount_entitlements.uut", "values.%", "33"),
+						resource.TestCheckResourceAttr("data.btp_subaccount_entitlements.uut", "values.%", "43"),
 					),
 				},
 			},

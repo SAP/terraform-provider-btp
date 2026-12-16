@@ -172,6 +172,10 @@ func (rs *subaccountEntitlementResource) IdentitySchema(_ context.Context, _ res
 	}
 }
 
+// subaccountViewFallbackAfterPolls is the number of polls after which Create/Update also looks into the subaccount view
+// of the entitlements if the global account view does not show the assignment (issue #1814).
+const subaccountViewFallbackAfterPolls = 3
+
 func (rs *subaccountEntitlementResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
 	var state model.SubaccountEntitlementType
 
@@ -184,7 +188,12 @@ func (rs *subaccountEntitlementResource) Read(ctx context.Context, req resource.
 
 	// Determine the parent of the subaccount
 	// In case of a directory with feature "ENTITLEMENTS" enabled we must hand over the ID in the GetAssignedBySubaccount call
-	subaccountData, _, _ := rs.cli.Accounts.Subaccount.Get(ctx, state.SubaccountId.ValueString())
+	subaccountData, _, err := rs.cli.Accounts.Subaccount.Get(ctx, state.SubaccountId.ValueString())
+	if err != nil {
+		resp.Diagnostics.AddError("API Error Resource Entitlement (Subaccount) Read", fmt.Sprintf("Failed to retrieve subaccount details: %s", err))
+		return
+	}
+
 	parentId, isParentGlobalAccount, err := model.DetermineParentIdForEntitlement(rs.cli, ctx, subaccountData.ParentGUID, subaccountData.ClosestEntitlementManagedParentGUID)
 	if err != nil {
 		resp.Diagnostics.AddError("API Error determining parent features for entitlements", fmt.Sprintf("%s", err))
@@ -199,7 +208,7 @@ func (rs *subaccountEntitlementResource) Read(ctx context.Context, req resource.
 		Target:  []string{cis_entitlements.StateOK, cis_entitlements.StateProcessingFailed},
 		Refresh: func() (any, string, error) {
 
-			entitlement, _, err := rs.cli.Accounts.Entitlement.GetAssignedBySubaccount(ctx, state.SubaccountId.ValueString(), state.ServiceName.ValueString(), state.PlanName.ValueString(), state.PlanUniqueIdentifier.ValueString(), isParentGlobalAccount, parentId)
+			entitlement, _, err := rs.cli.Accounts.Entitlement.GetAssignedBySubaccount(ctx, state.SubaccountId.ValueString(), state.ServiceName.ValueString(), state.PlanName.ValueString(), state.PlanUniqueIdentifier.ValueString(), isParentGlobalAccount, parentId, true)
 
 			if tfutils.IsRetriableErrorForEntitlement(err) {
 				return nil, cis_entitlements.StateProcessing, nil
@@ -276,7 +285,11 @@ func (rs *subaccountEntitlementResource) createOrUpdate(ctx context.Context, req
 	}
 
 	// Determine the parent of the subaccount
-	subaccountData, _, _ := rs.cli.Accounts.Subaccount.Get(ctx, plan.SubaccountId.ValueString())
+	subaccountData, _, err := rs.cli.Accounts.Subaccount.Get(ctx, plan.SubaccountId.ValueString())
+	if err != nil {
+		responseDiagnostics.AddError(fmt.Sprintf("API Error %s Resource Entitlement (Subaccount)", action), fmt.Sprintf("Failed to retrieve subaccount details: %s", err))
+		return
+	}
 
 	//Determine if the parent is a directory and if it has authorization enabled
 	parentId, isParentGlobalAccount, err := model.DetermineParentIdForAuthorization(rs.cli, ctx, subaccountData.ParentGUID, subaccountData.ClosestEntitlementManagedParentGUID)
@@ -340,12 +353,18 @@ func (rs *subaccountEntitlementResource) createOrUpdate(ctx context.Context, req
 	// The retryable HTTP client already handles transient network and HTTP errors.
 	// However, the BTP API may still respond with "not ready" or "processing" errors after a successful request.
 	// Keeping this check ensures Terraform continues polling until the resource reaches a stable state.
+	//
+	// Legacy subaccounts can lack the assignment record in the global account view (issue #1814), so the assignment would never show up
+	// there. After the global account view stayed empty for a few polls the assignment is also searched in the subaccount view.
+	// The grace period avoids that a normal subaccount is considered done based on the subaccount view alone, which has no state.
+	emptyPolls := 0
+
 	createStateConf := &tfutils.StateChangeConf{
 		Pending: []string{cis_entitlements.StateStarted, cis_entitlements.StateProcessing},
 		Target:  []string{cis_entitlements.StateOK},
 		Refresh: func() (any, string, error) {
 
-			entitlement, _, err := rs.cli.Accounts.Entitlement.GetAssignedBySubaccount(ctx, plan.SubaccountId.ValueString(), plan.ServiceName.ValueString(), plan.PlanName.ValueString(), plan.PlanUniqueIdentifier.ValueString(), isParentGlobalAccount, parentId)
+			entitlement, _, err := rs.cli.Accounts.Entitlement.GetAssignedBySubaccount(ctx, plan.SubaccountId.ValueString(), plan.ServiceName.ValueString(), plan.PlanName.ValueString(), plan.PlanUniqueIdentifier.ValueString(), isParentGlobalAccount, parentId, emptyPolls >= subaccountViewFallbackAfterPolls)
 
 			if tfutils.IsRetriableErrorForEntitlement(err) {
 				return nil, cis_entitlements.StateProcessing, nil
@@ -356,8 +375,15 @@ func (rs *subaccountEntitlementResource) createOrUpdate(ctx context.Context, req
 			}
 
 			if entitlement == nil {
+				emptyPolls++
 				return nil, cis_entitlements.StateProcessing, nil
 			}
+
+			// The subaccount view has no state: wait until it reflects the requested amount, otherwise the old amount would be stored
+			if entitlement.Synthetic && !plan.Amount.IsNull() && model.IsTransferAmountRequired(entitlement.Plan.Category) && int64(entitlement.Assignment.Amount) != plan.Amount.ValueInt64() {
+				return nil, cis_entitlements.StateProcessing, nil
+			}
+
 			// No error returned even if operation failed
 			if entitlement.Assignment.EntityState == cis_entitlements.StateProcessingFailed {
 				return *entitlement, entitlement.Assignment.EntityState, errors.New("undefined API error during entitlement processing")
@@ -404,7 +430,12 @@ func (rs *subaccountEntitlementResource) Delete(ctx context.Context, req resourc
 	}
 
 	// Determine the parent of the subaccount
-	subaccountData, _, _ := rs.cli.Accounts.Subaccount.Get(ctx, state.SubaccountId.ValueString())
+	subaccountData, _, err := rs.cli.Accounts.Subaccount.Get(ctx, state.SubaccountId.ValueString())
+	if err != nil {
+		resp.Diagnostics.AddError("API Error Deleting Resource Entitlement (Subaccount)", fmt.Sprintf("Failed to retrieve subaccount details: %s", err))
+		return
+	}
+
 	//Determine if the parent is a directory and if it has authoization enabled
 	parentId, isParentGlobalAccount, err := model.DetermineParentIdForAuthorization(rs.cli, ctx, subaccountData.ParentGUID, subaccountData.ClosestEntitlementManagedParentGUID)
 	if err != nil {
@@ -444,18 +475,20 @@ func (rs *subaccountEntitlementResource) Delete(ctx context.Context, req resourc
 		Target:  []string{"DELETED"},
 		Refresh: func() (any, string, error) {
 
-			entitlement, _, err := rs.cli.Accounts.Entitlement.GetAssignedBySubaccount(ctx, state.SubaccountId.ValueString(), state.ServiceName.ValueString(), state.PlanName.ValueString(), state.PlanUniqueIdentifier.ValueString(), isParentGlobalAccount, parentId)
-
-			if reflect.ValueOf(entitlement).IsNil() {
-				return entitlement, "DELETED", nil
-			}
+			entitlement, _, err := rs.cli.Accounts.Entitlement.GetAssignedBySubaccount(ctx, state.SubaccountId.ValueString(), state.ServiceName.ValueString(), state.PlanName.ValueString(), state.PlanUniqueIdentifier.ValueString(), isParentGlobalAccount, parentId, true)
 
 			if tfutils.IsRetriableErrorForEntitlement(err) {
 				return nil, cis_entitlements.StateProcessing, nil
 			}
 
+			// Check the error before the nil check: a failed list call must not be reported as "DELETED"
 			if err != nil {
 				return entitlement, cis_entitlements.StateProcessingFailed, err
+			}
+
+			// The subaccount view is included in the lookup (issue #1814): the assignment is only gone if both views are empty
+			if reflect.ValueOf(entitlement).IsNil() {
+				return entitlement, "DELETED", nil
 			}
 
 			// No error returned even if operation failed

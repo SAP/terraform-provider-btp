@@ -57,6 +57,47 @@ func (f *accountsEntitlementFacade) ListBySubaccountWithDirectoryParent(ctx cont
 	}))
 }
 
+// ListQuotasBySubaccount reads the quotas of a subaccount from the subaccount view of the CLI server.
+//
+// Background (issue #1814): for some legacy subaccounts the global account view used by ListBySubaccount
+// (CLI backend "directory-entitlements") only returns a part of the assignment records. The subaccount view
+// (CLI backend "entitlements-subaccount") is complete, but has a different and much poorer response shape,
+// see SubaccountQuotasResponseObject. It is therefore only used to find assignments that are missing in
+// the global account view, never as the primary source.
+//
+// Only the "subaccount" parameter must be sent: the command constraint is "ONE OF subaccount, (directory OR globalAccount)",
+// sending the global account or a directory would route the call to the global account view again.
+func (f *accountsEntitlementFacade) ListQuotasBySubaccount(ctx context.Context, subaccountId string) (cis_entitlements.SubaccountQuotasResponseObject, CommandResponse, error) {
+	return doExecute[cis_entitlements.SubaccountQuotasResponseObject](f.cliClient, ctx, NewListRequest(f.getCommand(), map[string]string{
+		"subaccount": subaccountId,
+	}))
+}
+
+// ListAssignmentsBySubaccount returns all assignments of a subaccount: the records of the global account view plus
+// the assignments that exist only in the subaccount view (see ListQuotasBySubaccount and MergeSubaccountAssignments).
+// The global account response is returned as well, as it contains the catalog ("EntitledServices") with the plan descriptions.
+func (f *accountsEntitlementFacade) ListAssignmentsBySubaccount(ctx context.Context, subaccountId string, isParentGlobalAccount bool, parentId string) (cis_entitlements.EntitledAndAssignedServicesResponseObject, []UnfoldedAssignment, CommandResponse, error) {
+	cliRes, comRes, err := f.listBySubaccountOfParent(ctx, subaccountId, isParentGlobalAccount, parentId)
+	if err != nil {
+		return cliRes, nil, comRes, err
+	}
+
+	quotas, comRes, err := f.ListQuotasBySubaccount(ctx, subaccountId)
+	if err != nil {
+		return cliRes, nil, comRes, err
+	}
+
+	return cliRes, MergeSubaccountAssignments(cliRes, quotas, subaccountId), comRes, nil
+}
+
+func (f *accountsEntitlementFacade) listBySubaccountOfParent(ctx context.Context, subaccountId string, isParentGlobalAccount bool, parentId string) (cis_entitlements.EntitledAndAssignedServicesResponseObject, CommandResponse, error) {
+	if isParentGlobalAccount {
+		return f.ListBySubaccount(ctx, subaccountId)
+	}
+
+	return f.ListBySubaccountWithDirectoryParent(ctx, subaccountId, parentId)
+}
+
 func (f *accountsEntitlementFacade) ListByDirectory(ctx context.Context, directoryId string) (cis_entitlements.EntitledAndAssignedServicesResponseObject, CommandResponse, error) {
 	return doExecute[cis_entitlements.EntitledAndAssignedServicesResponseObject](f.cliClient, ctx, NewListRequest(f.getCommand(), map[string]string{
 		"globalAccount": f.cliClient.GetGlobalAccountSubdomain(),
@@ -142,6 +183,10 @@ type UnfoldedAssignment struct {
 	Service    cis_entitlements.AssignedServiceResponseObject
 	Plan       cis_entitlements.AssignedServicePlanResponseObject
 	Assignment cis_entitlements.AssignedServicePlanSubaccountDto
+	// Synthetic is true if there is no assignment record in the global account view for this plan and the
+	// assignment was derived from the subaccount view instead (see ListQuotasBySubaccount).
+	// Such an assignment has no state, no dates and no remaining quota of the parent.
+	Synthetic bool
 }
 
 type UnfoldedEntitlement struct {
@@ -149,17 +194,19 @@ type UnfoldedEntitlement struct {
 	Plan    cis_entitlements.ServicePlanResponseObject
 }
 
-func (f *accountsEntitlementFacade) GetAssignedBySubaccount(ctx context.Context, subaccountId, serviceName string, servicePlanName string, planUniqueIdentifier string, isParentGlobalAccount bool, parentId string) (*UnfoldedAssignment, CommandResponse, error) {
-	var cliRes cis_entitlements.EntitledAndAssignedServicesResponseObject
-	var comRes CommandResponse
-	var err error
-
-	if isParentGlobalAccount {
-		cliRes, comRes, err = f.ListBySubaccount(ctx, subaccountId)
-	} else {
-		cliRes, comRes, err = f.ListBySubaccountWithDirectoryParent(ctx, subaccountId, parentId)
-	}
-
+// GetAssignedBySubaccount returns the assignment of a plan to a subaccount.
+//
+// The global account view is the primary source as it contains the state and the dates of the assignment.
+// If it has no assignment record and useSubaccountViewFallback is set, the subaccount view is consulted (issue #1814):
+// legacy subaccounts can lack assignment records in the global account view although the plan is assigned.
+// In that case a synthetic assignment is returned (UnfoldedAssignment.Synthetic), provided the plan is part of the catalog
+// of the global account response. Plans that are unknown to the catalog are not returned, as they cannot be mapped to a
+// complete resource (e.g. no unique identifier).
+//
+// Limitation: the subaccount view has no unique identifiers (always "NA"). If several plans share the same name, it cannot
+// be told which of them is assigned, the fallback then relies on the plan name only.
+func (f *accountsEntitlementFacade) GetAssignedBySubaccount(ctx context.Context, subaccountId, serviceName string, servicePlanName string, planUniqueIdentifier string, isParentGlobalAccount bool, parentId string, useSubaccountViewFallback bool) (*UnfoldedAssignment, CommandResponse, error) {
+	cliRes, comRes, err := f.listBySubaccountOfParent(ctx, subaccountId, isParentGlobalAccount, parentId)
 	if err != nil {
 		return nil, comRes, err
 	}
@@ -179,7 +226,133 @@ func (f *accountsEntitlementFacade) GetAssignedBySubaccount(ctx context.Context,
 		}
 	}
 
+	if !useSubaccountViewFallback {
+		return nil, comRes, nil
+	}
+
+	quotas, comRes, err := f.ListQuotasBySubaccount(ctx, subaccountId)
+	if err != nil {
+		return nil, comRes, err
+	}
+
+	for _, quota := range quotas.Quotas {
+		if quota.Service != serviceName || quota.Plan != servicePlanName {
+			continue
+		}
+
+		// The unique identifier is checked against the catalog, not against the quota (which only contains "NA")
+		if assignment := syntheticAssignmentFromCatalog(cliRes.EntitledServices, quota, subaccountId, planUniqueIdentifier); assignment != nil {
+			return assignment, comRes, nil
+		}
+	}
+
 	return nil, comRes, nil
+}
+
+// MergeSubaccountAssignments combines the global account view and the subaccount view of a subaccount (issue #1814).
+//
+//  1. All assignment records of the subaccount in the global account view are taken as they are.
+//  2. Every quota of the subaccount view that has no such record is added as synthetic assignment:
+//     - if the plan is part of the catalog of the global account view ("EntitledServices"), the names, the category
+//     and the unique identifier are taken from there
+//     - otherwise the plan exists only in the subaccount view: the service and plan name are used as display names,
+//     category and unique identifier stay empty.
+//
+// The quota of a synthetic assignment is the quota of the subaccount view. The remaining quota of the parent is unknown.
+func MergeSubaccountAssignments(central cis_entitlements.EntitledAndAssignedServicesResponseObject, quotas cis_entitlements.SubaccountQuotasResponseObject, subaccountId string) []UnfoldedAssignment {
+	var merged []UnfoldedAssignment
+	covered := map[string]bool{}
+
+	for _, service := range central.AssignedServices {
+		for _, plan := range service.ServicePlans {
+			if assignment := FindSubaccountAssignment(plan, subaccountId); assignment != nil {
+				merged = append(merged, UnfoldedAssignment{Service: service, Plan: plan, Assignment: *assignment})
+				covered[service.Name+":"+plan.Name] = true
+			}
+		}
+	}
+
+	for _, quota := range quotas.Quotas {
+		if covered[quota.Service+":"+quota.Plan] {
+			continue
+		}
+		covered[quota.Service+":"+quota.Plan] = true
+
+		if assignment := syntheticAssignmentFromCatalog(central.EntitledServices, quota, subaccountId, ""); assignment != nil {
+			merged = append(merged, *assignment)
+			continue
+		}
+
+		// Plan is unknown to the catalog: show it with its names only, the unique identifier ("NA") is not a real one.
+		merged = append(merged, UnfoldedAssignment{
+			Service: cis_entitlements.AssignedServiceResponseObject{Name: quota.Service, DisplayName: quota.Service},
+			Plan: cis_entitlements.AssignedServicePlanResponseObject{
+				Name:        quota.Plan,
+				DisplayName: quota.Plan,
+				Unlimited:   quota.Unlimited,
+			},
+			Assignment: syntheticAssignmentDto(quota, subaccountId),
+			Synthetic:  true,
+		})
+	}
+
+	return merged
+}
+
+// syntheticAssignmentFromCatalog builds an assignment for a quota of the subaccount view from the plan in the catalog
+// of the global account view. It returns nil if the catalog does not contain the plan (with the given unique identifier, if any).
+func syntheticAssignmentFromCatalog(catalog []cis_entitlements.EntitledServicesResponseObject, quota cis_entitlements.SubaccountQuotaResponseObject, subaccountId string, planUniqueIdentifier string) *UnfoldedAssignment {
+	for _, entitledService := range catalog {
+		if entitledService.Name != quota.Service {
+			continue
+		}
+
+		for _, plan := range entitledService.ServicePlans {
+			if plan.Name != quota.Plan {
+				continue
+			}
+			if planUniqueIdentifier != "" && plan.UniqueIdentifier != planUniqueIdentifier {
+				continue
+			}
+
+			return &UnfoldedAssignment{
+				Service: cis_entitlements.AssignedServiceResponseObject{Name: entitledService.Name, DisplayName: entitledService.DisplayName},
+				Plan: cis_entitlements.AssignedServicePlanResponseObject{
+					Name:             plan.Name,
+					DisplayName:      plan.DisplayName,
+					UniqueIdentifier: plan.UniqueIdentifier,
+					Category:         plan.Category,
+					Unlimited:        plan.Unlimited,
+				},
+				Assignment: syntheticAssignmentDto(quota, subaccountId),
+				Synthetic:  true,
+			}
+		}
+	}
+
+	return nil
+}
+
+// syntheticAssignmentDto describes the assignment of a quota of the subaccount view. The state is "OK" because the
+// subaccount view only lists quotas that are effective; the remaining quota of the parent and the dates are unknown.
+func syntheticAssignmentDto(quota cis_entitlements.SubaccountQuotaResponseObject, subaccountId string) cis_entitlements.AssignedServicePlanSubaccountDto {
+	return cis_entitlements.AssignedServicePlanSubaccountDto{
+		Amount:      quota.Quota,
+		EntityId:    subaccountId,
+		EntityType:  subaccountEntityType,
+		EntityState: cis_entitlements.StateOK,
+	}
+}
+
+// FindSubaccountAssignment returns the assignment of the plan to the given subaccount, or nil if the plan is not assigned to it.
+func FindSubaccountAssignment(plan cis_entitlements.AssignedServicePlanResponseObject, subaccountID string) *cis_entitlements.AssignedServicePlanSubaccountDto {
+	for _, assignment := range plan.AssignmentInfo {
+		if assignment.EntityType == subaccountEntityType && assignment.EntityId == subaccountID {
+			return &assignment
+		}
+	}
+
+	return nil
 }
 
 func (f *accountsEntitlementFacade) searchPlansAndAssignments(servicePlans []cis_entitlements.AssignedServicePlanResponseObject, servicePlanName string, planUniqueIdentifier string, entityType string, entityId string) (*cis_entitlements.AssignedServicePlanResponseObject, *cis_entitlements.AssignedServicePlanSubaccountDto) {

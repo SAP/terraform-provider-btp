@@ -115,8 +115,6 @@ You must be assigned to the admin or viewer role of the subaccount. Additionally
 
 func (ds *subaccountEntitlementsDataSource) Read(ctx context.Context, req datasource.ReadRequest, resp *datasource.ReadResponse) {
 	var data subaccountEntitlementsDataSourceConfig
-	var cliRes cis_entitlements.EntitledAndAssignedServicesResponseObject
-	var err error
 
 	diags := req.Config.Get(ctx, &data)
 
@@ -127,19 +125,22 @@ func (ds *subaccountEntitlementsDataSource) Read(ctx context.Context, req dataso
 
 	// Determine the parent of the subaccount
 	// In case of a directory with feature "ENTITLEMENTS" enabled we must hand over the ID in the "List" call
-	subaccountData, _, _ := ds.cli.Accounts.Subaccount.Get(ctx, data.SubaccountId.ValueString())
+	subaccountData, _, err := ds.cli.Accounts.Subaccount.Get(ctx, data.SubaccountId.ValueString())
+	if err != nil {
+		resp.Diagnostics.AddError("API Error Reading Resource Entitlements (Subaccount)", fmt.Sprintf("Failed to retrieve subaccount details: %s", err))
+		return
+	}
+
 	parentId, isParentGlobalAccount, err := model.DetermineParentIdForEntitlement(ds.cli, ctx, subaccountData.ParentGUID, subaccountData.ClosestEntitlementManagedParentGUID)
 	if err != nil {
 		resp.Diagnostics.AddError("API Error determining parent features for entitlements", fmt.Sprintf("%s", err))
 		return
 	}
 
-	if isParentGlobalAccount {
-		cliRes, _, err = ds.cli.Accounts.Entitlement.ListBySubaccount(ctx, data.SubaccountId.ValueString())
-	} else {
-		cliRes, _, err = ds.cli.Accounts.Entitlement.ListBySubaccountWithDirectoryParent(ctx, data.SubaccountId.ValueString(), parentId)
-	}
-
+	// For subaccounts the relevant information is in the assignments of the subaccount. The global account view can miss
+	// assignment records of legacy subaccounts (issue #1814), therefore the assignments are completed with the ones from the
+	// subaccount view, see btpcli.MergeSubaccountAssignments. The global account response is still needed for the plan descriptions.
+	cliRes, assignments, _, err := ds.cli.Accounts.Entitlement.ListAssignmentsBySubaccount(ctx, data.SubaccountId.ValueString(), isParentGlobalAccount, parentId)
 	if err != nil {
 		resp.Diagnostics.AddError("API Error Reading Resource Entitlements (Subaccount)", fmt.Sprintf("%s", err))
 		return
@@ -147,28 +148,27 @@ func (ds *subaccountEntitlementsDataSource) Read(ctx context.Context, req dataso
 
 	values := map[string]entitledService{}
 
-	// For subaccounts the relevant information is in the "AssignedServices" section - especially the quota information
-	for _, service := range cliRes.AssignedServices {
+	for _, assignment := range assignments {
+		entitledServiceFromList := determineServiceFromEntitledList(assignment.Service.Name, cliRes.EntitledServices)
+		servicePlanDescription := determineServicePlanDescription(assignment.Plan.Name, assignment.Plan.DisplayName, entitledServiceFromList.ServicePlans)
 
-		entitledServiceFromList := determineServiceFromEntitledList(service.Name, cliRes.EntitledServices)
+		// Without an assignment record in the global account view the remaining quota of the parent is unknown: leave it empty.
+		quotaRemaining := types.Float64Null()
+		if !assignment.Synthetic {
+			quotaRemaining = types.Float64Value(assignment.Assignment.ParentRemainingAmount)
+		}
 
-		for _, servicePlan := range service.ServicePlans {
-
-			assignedQuota, remainingQuota := calculateQuotaValues(servicePlan.AssignmentInfo)
-
-			servicePlanDescription := determineServicePlanDescription(servicePlan.Name, servicePlan.DisplayName, entitledServiceFromList.ServicePlans)
-
-			values[fmt.Sprintf("%s:%s", service.Name, servicePlan.Name)] = entitledService{
-				ServiceName:          types.StringValue(service.Name),
-				ServiceDisplayName:   types.StringValue(service.DisplayName),
-				PlanName:             types.StringValue(servicePlan.Name),
-				PlanDisplayName:      types.StringValue(servicePlan.DisplayName),
-				PlanDescription:      types.StringValue(servicePlanDescription),
-				PlanUniqueIdentifier: types.StringValue(servicePlan.UniqueIdentifier),
-				QuotaAssigned:        types.Float64Value(assignedQuota),
-				QuotaRemaining:       types.Float64Value(remainingQuota),
-				Category:             types.StringValue(servicePlan.Category),
-			}
+		values[fmt.Sprintf("%s:%s", assignment.Service.Name, assignment.Plan.Name)] = entitledService{
+			ServiceName:        types.StringValue(assignment.Service.Name),
+			ServiceDisplayName: types.StringValue(assignment.Service.DisplayName),
+			PlanName:           types.StringValue(assignment.Plan.Name),
+			PlanDisplayName:    types.StringValue(assignment.Plan.DisplayName),
+			PlanDescription:    types.StringValue(servicePlanDescription),
+			// Plans that exist only in the subaccount view have neither a unique identifier nor a category: leave them empty.
+			PlanUniqueIdentifier: stringValueOrNull(assignment.Plan.UniqueIdentifier),
+			QuotaAssigned:        types.Float64Value(assignment.Assignment.Amount),
+			QuotaRemaining:       quotaRemaining,
+			Category:             stringValueOrNull(assignment.Plan.Category),
 		}
 	}
 
@@ -180,13 +180,13 @@ func (ds *subaccountEntitlementsDataSource) Read(ctx context.Context, req dataso
 	resp.Diagnostics.Append(diags...)
 }
 
-func calculateQuotaValues(assignmentInformation []cis_entitlements.AssignedServicePlanSubaccountDto) (assignedQuota float64, remainingQuota float64) {
-	for _, assignment := range assignmentInformation {
-		assignedQuota += assignment.Amount
-		remainingQuota += assignment.ParentRemainingAmount
+// stringValueOrNull maps an empty string to null, e.g. for values that are unknown for plans that exist only in the subaccount view.
+func stringValueOrNull(value string) types.String {
+	if value == "" {
+		return types.StringNull()
 	}
 
-	return
+	return types.StringValue(value)
 }
 
 func determineServicePlanDescription(servicePlanName string, servicePlanDisplayName string, servicePlans []cis_entitlements.ServicePlanResponseObject) (servicePlanDescription string) {

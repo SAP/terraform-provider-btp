@@ -11,7 +11,6 @@ import (
 	"github.com/SAP/terraform-provider-btp/btp/provider/helpers"
 	"github.com/SAP/terraform-provider-btp/btp/provider/model"
 	"github.com/SAP/terraform-provider-btp/internal/btpcli"
-	"github.com/SAP/terraform-provider-btp/internal/btpcli/types/cis_entitlements"
 )
 
 func NewSubaccountEntitlementDataSource() datasource.DataSource {
@@ -46,7 +45,7 @@ func (ds *subaccountEntitlementDataSource) Configure(_ context.Context, req data
 
 func (ds *subaccountEntitlementDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: `Returns entitlement details for a specific plan of a given service in a subaccount.
+		MarkdownDescription: `Returns entitlement details for a specific plan of a given service that is assigned to a subaccount.
 
 __Tip:__
 You must be assigned to the admin or viewer role of the subaccount. Additionally you must be a Global Account Administrator or Viewer.`,
@@ -128,42 +127,43 @@ func (ds *subaccountEntitlementDataSource) Read(ctx context.Context, req datasou
 		return
 	}
 
-	var cliRes cis_entitlements.EntitledAndAssignedServicesResponseObject
-	if isParentGlobalAccount {
-		cliRes, _, err = ds.cli.Accounts.Entitlement.ListBySubaccount(ctx, subaccountId)
-	} else {
-		cliRes, _, err = ds.cli.Accounts.Entitlement.ListBySubaccountWithDirectoryParent(ctx, subaccountId, parentId)
-	}
-
+	// Only the assignments of the subaccount are relevant, the catalog ("EntitledServices") of the parent contains plans that are
+	// not assigned to it. The global account view can miss assignment records of legacy subaccounts (issue #1814), therefore the
+	// assignments are completed with the ones from the subaccount view, see btpcli.MergeSubaccountAssignments.
+	_, assignments, _, err := ds.cli.Accounts.Entitlement.ListAssignmentsBySubaccount(ctx, subaccountId, isParentGlobalAccount, parentId)
 	if err != nil {
 		resp.Diagnostics.AddError("Failed to list entitlements", err.Error())
 		return
 	}
 
-	for _, service := range cliRes.EntitledServices {
-		if service.Name != serviceName {
+	for _, assignment := range assignments {
+		if assignment.Service.Name != serviceName {
+			continue
+		}
+		if planFilter != "" && assignment.Plan.Name != planFilter {
+			continue
+		}
+		if uidFilter != "" && assignment.Plan.UniqueIdentifier != uidFilter {
 			continue
 		}
 
-		for _, plan := range service.ServicePlans {
-			if planFilter != "" && plan.Name != planFilter {
-				continue
-			}
-			if uidFilter != "" && plan.UniqueIdentifier != uidFilter {
-				continue
-			}
-
-			data.PlanName = types.StringValue(plan.Name)
-			data.PlanId = types.StringValue(plan.UniqueIdentifier)
-			data.PlanUniqueIdentifier = types.StringValue(plan.UniqueIdentifier)
-			data.QuotaAssigned = types.Float64Value(plan.Amount)
-			data.QuotaRemaining = types.Float64Value(plan.RemainingAmount)
-			data.Category = types.StringValue(plan.Category)
-			data.Id = types.StringValue(fmt.Sprintf("%s:%s:%s", subaccountId, serviceName, plan.Name))
-			diags = resp.State.Set(ctx, &data)
-			resp.Diagnostics.Append(diags...)
-			return
+		// Without an assignment record in the global account view the remaining quota of the parent is unknown: leave it empty.
+		quotaRemaining := types.Float64Null()
+		if !assignment.Synthetic {
+			quotaRemaining = types.Float64Value(assignment.Assignment.ParentRemainingAmount)
 		}
+
+		data.PlanName = types.StringValue(assignment.Plan.Name)
+		// Plans that exist only in the subaccount view have neither a unique identifier nor a category: leave them empty.
+		data.PlanId = stringValueOrNull(assignment.Plan.UniqueIdentifier)
+		data.PlanUniqueIdentifier = stringValueOrNull(assignment.Plan.UniqueIdentifier)
+		data.QuotaAssigned = types.Float64Value(assignment.Assignment.Amount)
+		data.QuotaRemaining = quotaRemaining
+		data.Category = stringValueOrNull(assignment.Plan.Category)
+		data.Id = types.StringValue(fmt.Sprintf("%s:%s:%s", subaccountId, serviceName, assignment.Plan.Name))
+		diags = resp.State.Set(ctx, &data)
+		resp.Diagnostics.Append(diags...)
+		return
 	}
 
 	resp.Diagnostics.AddError("Plan Not Found", fmt.Sprintf(
