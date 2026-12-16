@@ -13,23 +13,39 @@ jobs:
   canary-main:
     name: Canary Main
     uses: ./.github/workflows/tf-canary-integration-test-main.yml
+    permissions:
+      id-token: write
+      contents: read
+      issues: write
     secrets: inherit
 
   canary-stable:
     name: Canary Stable
     needs: canary-main
     uses: ./.github/workflows/tf-canary-integration-test-stable.yml
+    permissions:
+      id-token: write
+      contents: read
+      issues: write
     secrets: inherit
 
   live-main:
     name: Live Main
     uses: ./.github/workflows/tf-live-integration-test-main.yml
+    permissions:
+      id-token: write
+      contents: read
+      issues: write
     secrets: inherit
 
   live-stable:
     name: Live Stable
     needs: live-main
     uses: ./.github/workflows/tf-live-integration-test-stable.yml
+    permissions:
+      id-token: write
+      contents: read
+      issues: write
     secrets: inherit
 
   report-failure:
