@@ -13,6 +13,10 @@ jobs:
   regression:
     name: Regression Test (v1.27.0)
     uses: ./.github/workflows/schema-regression-test.yml
+    permissions:
+      id-token: write
+      contents: read
+      issues: write
     with:
       path_to_tfscript: tests/regression-test
     secrets: inherit

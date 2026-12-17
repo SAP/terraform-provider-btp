@@ -16,6 +16,10 @@ jobs:
     secrets: inherit
   call-workflow-regression-test:
     uses: ./.github/workflows/schema-regression-test.yml
+    permissions:
+      id-token: write
+      contents: read
+      issues: write
     secrets: inherit
     with:
       path_to_tfscript: tests/regression-test

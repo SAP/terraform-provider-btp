@@ -30,6 +30,11 @@ jobs:
     name: Regression Test
     runs-on: ubuntu-latest
 
+    permissions:
+      id-token: write
+      contents: read
+      issues: write
+
     environment:
       name: btp
 
@@ -57,8 +62,8 @@ jobs:
         run: |
           set +e
 
-          export BTP_USERNAME=${{ secrets.BTP_USERNAME }}
-          export BTP_PASSWORD=${{ secrets.BTP_PASSWORD }}
+          source .github/scripts/refresh_btp_assertion.sh
+          refresh_btp_assertion "https://${{ secrets.CANARY_BTP_IDP }}" || exit 1
           export BTP_IDP=${{ secrets.CANARY_BTP_IDP }}
 
           terraform -chdir=${{ env.PATH_TO_TFSCRIPT }} plan \
@@ -87,8 +92,7 @@ jobs:
         run: |
           set +e
 
-          export BTP_USERNAME=${{ secrets.BTP_USERNAME }}
-          export BTP_PASSWORD=${{ secrets.BTP_PASSWORD }}
+          source .github/scripts/refresh_btp_assertion.sh
           export BTP_IDP=${{ secrets.CANARY_BTP_IDP }}
 
           MAX_RETRIES=3
@@ -98,6 +102,11 @@ jobs:
 
           for i in $(seq 1 $MAX_RETRIES); do
             echo "Terraform apply attempt $i..."
+
+            refresh_btp_assertion "https://${{ secrets.CANARY_BTP_IDP }}" || {
+              echo "Could not refresh BTP assertion for attempt $i"
+              break
+            }
 
             terraform -chdir=${{ env.PATH_TO_TFSCRIPT }} apply \
               -var globalaccount=${{ secrets.CANARY_GLOBALACCOUNT }} \
@@ -149,8 +158,8 @@ jobs:
         id: execute_deviation_check
         shell: bash
         run: |
-          export BTP_USERNAME=${{ secrets.BTP_USERNAME }}
-          export BTP_PASSWORD=${{ secrets.BTP_PASSWORD }}
+          source .github/scripts/refresh_btp_assertion.sh
+          refresh_btp_assertion "https://${{ secrets.CANARY_BTP_IDP }}" || exit 1
           export BTP_IDP=${{ secrets.CANARY_BTP_IDP }}
 
           terraform -chdir=${{ env.PATH_TO_TFSCRIPT }} plan \
@@ -182,8 +191,7 @@ jobs:
         run: |
           set +e
 
-          export BTP_USERNAME=${{ secrets.BTP_USERNAME }}
-          export BTP_PASSWORD=${{ secrets.BTP_PASSWORD }}
+          source .github/scripts/refresh_btp_assertion.sh
           export BTP_IDP=${{ secrets.CANARY_BTP_IDP }}
 
           MAX_RETRIES=3
@@ -193,6 +201,11 @@ jobs:
 
           for i in $(seq 1 $MAX_RETRIES); do
             echo "Terraform destroy attempt $i..."
+
+            refresh_btp_assertion "https://${{ secrets.CANARY_BTP_IDP }}" || {
+              echo "Could not refresh BTP assertion for attempt $i"
+              break
+            }
 
             terraform -chdir=${{ env.PATH_TO_TFSCRIPT }} destroy \
               -var globalaccount=${{ secrets.CANARY_GLOBALACCOUNT }} \
