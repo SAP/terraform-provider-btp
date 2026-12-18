@@ -43,7 +43,7 @@ func TestSubaccountEntitlementListResource(t *testing.T) {
 					),
 
 					QueryResultChecks: []querycheck.QueryResultCheck{
-						querycheck.ExpectLength("btp_subaccount_entitlement.entitlement_list", 33),
+						querycheck.ExpectLength("btp_subaccount_entitlement.entitlement_list", 34),
 
 						querycheck.ExpectIdentity(
 							"btp_subaccount_entitlement.entitlement_list",
@@ -81,7 +81,7 @@ func TestSubaccountEntitlementListResource(t *testing.T) {
 					),
 
 					QueryResultChecks: []querycheck.QueryResultCheck{
-						querycheck.ExpectLength("btp_subaccount_entitlement.entitlement_list", 33),
+						querycheck.ExpectLength("btp_subaccount_entitlement.entitlement_list", 34),
 
 						// Verify full resource data is populated
 						querycheck.ExpectResourceKnownValues(

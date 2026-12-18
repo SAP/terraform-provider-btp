@@ -22,11 +22,11 @@ func TestDataSourceSubaccountEntitlement(t *testing.T) {
 			ProtoV6ProviderFactories: getProviders(rec.GetDefaultClient()),
 			Steps: []resource.TestStep{
 				{
-					Config: testhelpers.HclProviderFor(user) + hclDatasourceSubaccountEntitlement("uut", "integration-test-acc-static", "hana-cloud", "hana"),
+					Config: testhelpers.HclProviderFor(user) + hclDatasourceSubaccountEntitlement("uut", "integration-test-acc-static", "alert-notification", "standard"),
 					Check: resource.ComposeAggregateTestCheckFunc(
 						resource.TestMatchResourceAttr("data.btp_subaccount_entitlement.uut", "subaccount_id", testhelpers.RegexpValidUUID),
-						resource.TestCheckResourceAttr("data.btp_subaccount_entitlement.uut", "service_name", "hana-cloud"),
-						resource.TestCheckResourceAttr("data.btp_subaccount_entitlement.uut", "plan_name", "hana"),
+						resource.TestCheckResourceAttr("data.btp_subaccount_entitlement.uut", "service_name", "alert-notification"),
+						resource.TestCheckResourceAttr("data.btp_subaccount_entitlement.uut", "plan_name", "standard"),
 						resource.TestCheckResourceAttrSet("data.btp_subaccount_entitlement.uut", "plan_unique_identifier"),
 						resource.TestCheckResourceAttrSet("data.btp_subaccount_entitlement.uut", "plan_id"),
 						resource.TestCheckResourceAttrSet("data.btp_subaccount_entitlement.uut", "quota_assigned"),
