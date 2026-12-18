@@ -60,7 +60,9 @@ func (r *subaccountEntitlementListResource) ListResourceConfigSchema(
 ) {
 	// This list resource takes the subaccount ID as input to filter entitlements.
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "This list resource allows you to discover all entitlements available within a specific BTP subaccount. It requires the subaaccount ID as input.",
+		MarkdownDescription: "This list resource allows you to discover all entitlements available within a specific BTP subaccount. It requires the subaccount ID as input.\n\n" +
+			"__Tip:__\nYou must be assigned to the admin or viewer role of the subaccount. Additionally you must be a Global Account Administrator or Viewer.\n\n" +
+			"The assignment of a plan may be visible in the subaccount only and not in the global account. For such an assignment, the remaining quota of the parent is unknown, `state` is `OK`, and the dates are not available. ",
 		Attributes: map[string]schema.Attribute{
 			"subaccount_id": schema.StringAttribute{
 				MarkdownDescription: "The ID of the subaccount.",

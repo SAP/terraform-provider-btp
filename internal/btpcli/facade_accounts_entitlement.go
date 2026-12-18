@@ -252,11 +252,11 @@ func (f *accountsEntitlementFacade) GetAssignedBySubaccount(ctx context.Context,
 // MergeSubaccountAssignments combines the global account view and the subaccount view of a subaccount (issue #1814).
 //
 //  1. All assignment records of the subaccount in the global account view are taken as they are.
-//  2. Every quota of the subaccount view that has no such record is added as synthetic assignment:
-//     - if the plan is part of the catalog of the global account view ("EntitledServices"), the names, the category
-//     and the unique identifier are taken from there
-//     - otherwise the plan exists only in the subaccount view: the service and plan name are used as display names,
-//     category and unique identifier stay empty.
+//  2. Every quota of the subaccount view that has no such record is added as synthetic assignment, with the names,
+//     the category and the unique identifier taken from the catalog of the global account view ("EntitledServices").
+//     Quotas whose plan is not part of the catalog are skipped: the subaccount view also lists platform-internal plans
+//     (e.g. metering-service, lps-service, saas-registry) that every subaccount has, that are not entitlements and that
+//     cannot be managed (no unique identifier, category or description).
 //
 // The quota of a synthetic assignment is the quota of the subaccount view. The remaining quota of the parent is unknown.
 func MergeSubaccountAssignments(central cis_entitlements.EntitledAndAssignedServicesResponseObject, quotas cis_entitlements.SubaccountQuotasResponseObject, subaccountId string) []UnfoldedAssignment {
@@ -280,20 +280,7 @@ func MergeSubaccountAssignments(central cis_entitlements.EntitledAndAssignedServ
 
 		if assignment := syntheticAssignmentFromCatalog(central.EntitledServices, quota, subaccountId, ""); assignment != nil {
 			merged = append(merged, *assignment)
-			continue
 		}
-
-		// Plan is unknown to the catalog: show it with its names only, the unique identifier ("NA") is not a real one.
-		merged = append(merged, UnfoldedAssignment{
-			Service: cis_entitlements.AssignedServiceResponseObject{Name: quota.Service, DisplayName: quota.Service},
-			Plan: cis_entitlements.AssignedServicePlanResponseObject{
-				Name:        quota.Plan,
-				DisplayName: quota.Plan,
-				Unlimited:   quota.Unlimited,
-			},
-			Assignment: syntheticAssignmentDto(quota, subaccountId),
-			Synthetic:  true,
-		})
 	}
 
 	return merged
@@ -301,7 +288,13 @@ func MergeSubaccountAssignments(central cis_entitlements.EntitledAndAssignedServ
 
 // syntheticAssignmentFromCatalog builds an assignment for a quota of the subaccount view from the plan in the catalog
 // of the global account view. It returns nil if the catalog does not contain the plan (with the given unique identifier, if any).
+// If no unique identifier is given and the catalog has several plans with the same service and plan name, the plan
+// can't be told apart: the names are taken from the first match, but the unique identifier and category stay empty
+// instead of guessing.
 func syntheticAssignmentFromCatalog(catalog []cis_entitlements.EntitledServicesResponseObject, quota cis_entitlements.SubaccountQuotaResponseObject, subaccountId string, planUniqueIdentifier string) *UnfoldedAssignment {
+	var result *UnfoldedAssignment
+	matches := 0
+
 	for _, entitledService := range catalog {
 		if entitledService.Name != quota.Service {
 			continue
@@ -315,7 +308,12 @@ func syntheticAssignmentFromCatalog(catalog []cis_entitlements.EntitledServicesR
 				continue
 			}
 
-			return &UnfoldedAssignment{
+			matches++
+			if result != nil {
+				continue
+			}
+
+			result = &UnfoldedAssignment{
 				Service: cis_entitlements.AssignedServiceResponseObject{Name: entitledService.Name, DisplayName: entitledService.DisplayName},
 				Plan: cis_entitlements.AssignedServicePlanResponseObject{
 					Name:             plan.Name,
@@ -330,7 +328,12 @@ func syntheticAssignmentFromCatalog(catalog []cis_entitlements.EntitledServicesR
 		}
 	}
 
-	return nil
+	if matches > 1 {
+		result.Plan.UniqueIdentifier = ""
+		result.Plan.Category = ""
+	}
+
+	return result
 }
 
 // syntheticAssignmentDto describes the assignment of a quota of the subaccount view. The state is "OK" because the

@@ -46,6 +46,8 @@ func (ds *subaccountEntitlementsDataSource) Schema(_ context.Context, _ datasour
 	resp.Schema = schema.Schema{
 		MarkdownDescription: `Gets all the entitlements and quota assignments for a subaccount.
 
+The assignment of a plan may be visible in the subaccount only and not in the global account. For such an assignment, the remaining quota of the parent (` + "`" + `quota_remaining` + "`" + `) is unknown and therefore empty.
+
 __Tip:__
 You must be assigned to the admin or viewer role of the subaccount. Additionally you must be a Global Account Administrator or Viewer.`,
 		Attributes: map[string]schema.Attribute{
@@ -89,7 +91,7 @@ You must be assigned to the admin or viewer role of the subaccount. Additionally
 							Computed:            true,
 						},
 						"quota_remaining": schema.Float64Attribute{
-							MarkdownDescription: "The quota, which is not used.",
+							MarkdownDescription: "The quota, which is not used. Empty if the assignment is visible in the subaccount only (legacy subaccounts), as the remaining quota of the parent is unknown.",
 							Computed:            true,
 						},
 						"category": schema.StringAttribute{
@@ -164,7 +166,7 @@ func (ds *subaccountEntitlementsDataSource) Read(ctx context.Context, req dataso
 			PlanName:           types.StringValue(assignment.Plan.Name),
 			PlanDisplayName:    types.StringValue(assignment.Plan.DisplayName),
 			PlanDescription:    types.StringValue(servicePlanDescription),
-			// Plans that exist only in the subaccount view have neither a unique identifier nor a category: leave them empty.
+			// The unique identifier and the category are empty if the catalog has several plans with the same name (ambiguous): leave them empty.
 			PlanUniqueIdentifier: stringValueOrNull(assignment.Plan.UniqueIdentifier),
 			QuotaAssigned:        types.Float64Value(assignment.Assignment.Amount),
 			QuotaRemaining:       quotaRemaining,
@@ -180,7 +182,7 @@ func (ds *subaccountEntitlementsDataSource) Read(ctx context.Context, req dataso
 	resp.Diagnostics.Append(diags...)
 }
 
-// stringValueOrNull maps an empty string to null, e.g. for values that are unknown for plans that exist only in the subaccount view.
+// stringValueOrNull maps an empty string to null, e.g. for values that are unknown for plans whose unique identifier is ambiguous in the catalog.
 func stringValueOrNull(value string) types.String {
 	if value == "" {
 		return types.StringNull()

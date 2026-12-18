@@ -594,7 +594,7 @@ func TestMergeSubaccountAssignments(t *testing.T) {
 
 	merged := MergeSubaccountAssignments(central, quotas, subaccountId)
 
-	if !assert.Len(t, merged, 3) {
+	if !assert.Len(t, merged, 2) {
 		return
 	}
 
@@ -613,12 +613,193 @@ func TestMergeSubaccountAssignments(t *testing.T) {
 		assert.Equal(t, float64(0), merged[1].Assignment.ParentRemainingAmount)
 	})
 
-	t.Run("shows plans that exist only in the subaccount view with their own names", func(t *testing.T) {
-		assert.True(t, merged[2].Synthetic)
-		assert.Equal(t, "local-only", merged[2].Service.DisplayName)
-		assert.Equal(t, "plan", merged[2].Plan.DisplayName)
-		assert.Empty(t, merged[2].Plan.UniqueIdentifier) // "NA" is not a real identifier
-		assert.Empty(t, merged[2].Plan.Category)
-		assert.Equal(t, float64(5), merged[2].Assignment.Amount)
+	t.Run("skips platform-internal plans that are unknown to the catalog", func(t *testing.T) {
+		for _, m := range merged {
+			assert.NotEqual(t, "local-only", m.Service.Name)
+		}
+	})
+}
+
+func TestMergeSubaccountAssignments_LegacySubaccount(t *testing.T) {
+	const subaccountId = "6aa64c2f-38c1-49a9-b2e8-cf9fea769b7f"
+
+	// Shape of the customer data of issue #1814: 29 quotas in the subaccount view, 3 assignment records in the global account view,
+	// 29 plans in the catalog (APPLICATION_RUNTIME/MEMORY three times, the assigned one is "applicationruntime").
+	type planKey struct{ service, plan string }
+	assignedKeys := []planKey{{"APPLICATION_RUNTIME", "MEMORY"}, {"cis", "central"}, {"cloudfoundry", "standard"}}
+	otherKeys := make([]planKey, 0, 26)
+	for i := range 26 {
+		otherKeys = append(otherKeys, planKey{fmt.Sprintf("service-%d", i), "plan"})
+	}
+
+	var central cis_entitlements.EntitledAndAssignedServicesResponseObject
+	var quotas cis_entitlements.SubaccountQuotasResponseObject
+
+	for _, k := range assignedKeys {
+		central.AssignedServices = append(central.AssignedServices, cis_entitlements.AssignedServiceResponseObject{
+			Name: k.service,
+			ServicePlans: []cis_entitlements.AssignedServicePlanResponseObject{{
+				Name:             k.plan,
+				UniqueIdentifier: map[bool]string{true: "applicationruntime", false: k.service + "-" + k.plan}[k.service == "APPLICATION_RUNTIME"],
+				AssignmentInfo:   []cis_entitlements.AssignedServicePlanSubaccountDto{{EntityType: "SUBACCOUNT", EntityId: subaccountId, Amount: 1}},
+			}},
+		})
+	}
+	for _, k := range append(append([]planKey{}, assignedKeys...), otherKeys...) {
+		quotas.Quotas = append(quotas.Quotas, cis_entitlements.SubaccountQuotaResponseObject{Service: k.service, Plan: k.plan, UniqueIdentifier: "NA", Quota: 1})
+	}
+	for _, k := range append(append([]planKey{}, assignedKeys...), otherKeys...) {
+		ids := []string{k.service + "-" + k.plan}
+		if k.service == "APPLICATION_RUNTIME" {
+			ids = []string{"8005899", "8005780", "applicationruntime"}
+		}
+		var plans []cis_entitlements.ServicePlanResponseObject
+		for _, id := range ids {
+			plans = append(plans, cis_entitlements.ServicePlanResponseObject{Name: k.plan, UniqueIdentifier: id})
+		}
+		central.EntitledServices = append(central.EntitledServices, cis_entitlements.EntitledServicesResponseObject{Name: k.service, ServicePlans: plans})
+	}
+
+	// A regular subaccount also lists platform-internal plans that are not in the catalog: they must not show up
+	quotas.Quotas = append(quotas.Quotas,
+		cis_entitlements.SubaccountQuotaResponseObject{Service: "metering-service", Plan: "default", UniqueIdentifier: "NA", Quota: 1},
+		cis_entitlements.SubaccountQuotaResponseObject{Service: "saas-registry", Plan: "service", UniqueIdentifier: "NA", Quota: 1},
+	)
+
+	merged := MergeSubaccountAssignments(central, quotas, subaccountId)
+
+	if !assert.Len(t, merged, 29) {
+		return
+	}
+
+	synthetic := 0
+	for _, m := range merged {
+		assert.NotEmpty(t, m.Plan.UniqueIdentifier, "%s/%s", m.Service.Name, m.Plan.Name)
+		if m.Synthetic {
+			synthetic++
+		}
+		if m.Service.Name == "APPLICATION_RUNTIME" {
+			assert.False(t, m.Synthetic)
+			assert.Equal(t, "applicationruntime", m.Plan.UniqueIdentifier)
+		}
+	}
+	assert.Equal(t, 26, synthetic)
+}
+
+func TestMergeSubaccountAssignments_AmbiguousCatalogPlan(t *testing.T) {
+	central := cis_entitlements.EntitledAndAssignedServicesResponseObject{
+		EntitledServices: []cis_entitlements.EntitledServicesResponseObject{{
+			Name: "svc", DisplayName: "Service",
+			ServicePlans: []cis_entitlements.ServicePlanResponseObject{
+				{Name: "plan", DisplayName: "Plan", UniqueIdentifier: "first", Category: "SERVICE"},
+				{Name: "plan", DisplayName: "Plan", UniqueIdentifier: "second", Category: "SERVICE"},
+			},
+		}},
+	}
+	quotas := cis_entitlements.SubaccountQuotasResponseObject{Quotas: []cis_entitlements.SubaccountQuotaResponseObject{{Service: "svc", Plan: "plan", Quota: 2}}}
+
+	merged := MergeSubaccountAssignments(central, quotas, "sub")
+
+	if assert.Len(t, merged, 1) {
+		assert.True(t, merged[0].Synthetic)
+		assert.Equal(t, "Service", merged[0].Service.DisplayName)
+		assert.Empty(t, merged[0].Plan.UniqueIdentifier) // not guessed
+		assert.Equal(t, float64(2), merged[0].Assignment.Amount)
+	}
+}
+
+func TestFindSubaccountAssignment(t *testing.T) {
+	plan := cis_entitlements.AssignedServicePlanResponseObject{AssignmentInfo: []cis_entitlements.AssignedServicePlanSubaccountDto{
+		{EntityType: "DIRECTORY", EntityId: "sub", Amount: 1},
+		{EntityType: "SUBACCOUNT", EntityId: "other", Amount: 2},
+		{EntityType: "SUBACCOUNT", EntityId: "sub", Amount: 3},
+	}}
+
+	t.Run("returns the assignment of the subaccount", func(t *testing.T) {
+		res := FindSubaccountAssignment(plan, "sub")
+
+		if assert.NotNil(t, res) {
+			assert.Equal(t, float64(3), res.Amount) // not the directory record with the same id
+		}
+	})
+
+	t.Run("returns nil if the plan is not assigned to the subaccount", func(t *testing.T) {
+		assert.Nil(t, FindSubaccountAssignment(plan, "unknown"))
+		assert.Nil(t, FindSubaccountAssignment(cis_entitlements.AssignedServicePlanResponseObject{}, "sub"))
+	})
+}
+
+func TestAccountsEntitlementFacade_ListAssignmentsBySubaccount(t *testing.T) {
+	const subaccountId = "6aa64c2f-38c1-49a9-b2e8-cf9fea769b7f"
+	const directoryId = "9bca3a50-883a-40a0-8231-ecbf37fac29c"
+
+	centralResponse := `{"entitledServices":[{"name":"svc","displayName":"Service","servicePlans":[{"name":"plan","displayName":"Plan","uniqueIdentifier":"svc-plan","category":"SERVICE"}]}],` +
+		`"assignedServices":[{"name":"assigned","servicePlans":[{"name":"plan","uniqueIdentifier":"assigned-plan","assignmentInfo":[{"entityType":"SUBACCOUNT","entityId":"` + subaccountId + `","amount":1,"entityState":"OK"}]}]}]}`
+	quotasResponse := `{"quotas":[{"service":"assigned","plan":"plan","quota":9},{"service":"svc","plan":"plan","quota":3},{"service":"metering-service","plan":"default","quota":1}]}`
+
+	newFacade := func(globalParams *map[string]string, status int) (*ClientFacade, func()) {
+		uut, srv := prepareClientFacadeForTest(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var payload struct {
+				ParamValues map[string]string `json:"paramValues"`
+			}
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+
+			if _, isSubaccountView := payload.ParamValues["subaccount"]; isSubaccountView {
+				w.WriteHeader(status)
+				if status == http.StatusOK {
+					_, _ = w.Write([]byte(quotasResponse))
+				}
+				return
+			}
+
+			*globalParams = payload.ParamValues
+			_, _ = w.Write([]byte(centralResponse))
+		}))
+
+		return uut, srv.Close
+	}
+
+	t.Run("merges both views for a global account parent", func(t *testing.T) {
+		var globalParams map[string]string
+		uut, closeFn := newFacade(&globalParams, http.StatusOK)
+		defer closeFn()
+
+		central, merged, _, err := uut.Accounts.Entitlement.ListAssignmentsBySubaccount(context.TODO(), subaccountId, true, "")
+
+		if assert.NoError(t, err) && assert.Len(t, merged, 2) {
+			assert.NotContains(t, globalParams, "directory")
+			assert.Equal(t, subaccountId, globalParams["subaccountFilter"])
+			assert.Len(t, central.EntitledServices, 1)
+
+			assert.False(t, merged[0].Synthetic)
+			assert.Equal(t, float64(1), merged[0].Assignment.Amount)
+			assert.True(t, merged[1].Synthetic)
+			assert.Equal(t, "svc-plan", merged[1].Plan.UniqueIdentifier)
+			assert.Equal(t, float64(3), merged[1].Assignment.Amount)
+		}
+	})
+
+	t.Run("uses the directory for the global account view of a directory parent", func(t *testing.T) {
+		var globalParams map[string]string
+		uut, closeFn := newFacade(&globalParams, http.StatusOK)
+		defer closeFn()
+
+		_, merged, _, err := uut.Accounts.Entitlement.ListAssignmentsBySubaccount(context.TODO(), subaccountId, false, directoryId)
+
+		if assert.NoError(t, err) {
+			assert.Len(t, merged, 2)
+			assert.Equal(t, directoryId, globalParams["directory"])
+		}
+	})
+
+	t.Run("returns the error of the subaccount view", func(t *testing.T) {
+		var globalParams map[string]string
+		uut, closeFn := newFacade(&globalParams, http.StatusForbidden)
+		defer closeFn()
+
+		_, merged, _, err := uut.Accounts.Entitlement.ListAssignmentsBySubaccount(context.TODO(), subaccountId, true, "")
+
+		assert.Error(t, err)
+		assert.Nil(t, merged)
 	})
 }

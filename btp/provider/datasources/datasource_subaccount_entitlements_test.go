@@ -27,7 +27,7 @@ func TestDataSourceSubaccountEntitlements(t *testing.T) {
 					Config: testhelpers.HclProviderFor(user) + hclDatasourceSubaccountEntitlements("uut", "integration-test-acc-static"),
 					Check: resource.ComposeAggregateTestCheckFunc(
 						resource.TestMatchResourceAttr("data.btp_subaccount_entitlements.uut", "subaccount_id", testhelpers.RegexpValidUUID),
-						resource.TestCheckResourceAttr("data.btp_subaccount_entitlements.uut", "values.%", "43"),
+						resource.TestCheckResourceAttr("data.btp_subaccount_entitlements.uut", "values.%", "34"),
 					),
 				},
 			},
@@ -64,7 +64,7 @@ func TestDataSourceSubaccountEntitlements(t *testing.T) {
 			Steps: []resource.TestStep{
 				{
 					Config:      testhelpers.HclProviderForCLIServerAt(srv.URL) + hclDatasourceSubaccountEntitlementsBySubaccountId("uut", "00000000-0000-0000-0000-000000000000"),
-					ExpectError: regexp.MustCompile(`received response with unexpected status: 404 \[Status: 404; Correlation ID:\s+[a-f0-9\-]+\]`),
+					ExpectError: regexp.MustCompile(`received response with unexpected\s+status: 404 \[Status: 404; Correlation ID:\s+[a-f0-9\-]+\]`),
 				},
 			},
 		})

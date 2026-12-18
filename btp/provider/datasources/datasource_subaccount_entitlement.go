@@ -76,7 +76,7 @@ You must be assigned to the admin or viewer role of the subaccount. Additionally
 				Computed:            true,
 			},
 			"quota_remaining": schema.Float64Attribute{
-				MarkdownDescription: "The quota, which is not used.",
+				MarkdownDescription: "The quota, which is not used. Empty if the assignment is visible in the subaccount only, as the remaining quota of the parent is unknown.",
 				Computed:            true,
 			},
 			"category": schema.StringAttribute{
@@ -154,7 +154,7 @@ func (ds *subaccountEntitlementDataSource) Read(ctx context.Context, req datasou
 		}
 
 		data.PlanName = types.StringValue(assignment.Plan.Name)
-		// Plans that exist only in the subaccount view have neither a unique identifier nor a category: leave them empty.
+		// The unique identifier and the category are empty if the catalog has several plans with the same name (ambiguous): leave them empty.
 		data.PlanId = stringValueOrNull(assignment.Plan.UniqueIdentifier)
 		data.PlanUniqueIdentifier = stringValueOrNull(assignment.Plan.UniqueIdentifier)
 		data.QuotaAssigned = types.Float64Value(assignment.Assignment.Amount)
