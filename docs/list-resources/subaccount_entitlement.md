@@ -3,12 +3,20 @@
 page_title: "btp_subaccount_entitlement List Resource - SAP BTP"
 subcategory: ""
 description: |-
-  This list resource allows you to discover all entitlements available within a specific BTP subaccount. It requires the subaaccount ID as input.
+  This list resource allows you to discover all entitlements available within a specific BTP subaccount. It requires the subaccount ID as input.
+  Tip:
+  You must be assigned to the admin or viewer role of the subaccount. Additionally you must be a Global Account Administrator or Viewer.
+  The assignment of a plan may be visible in the subaccount only and not in the global account. For such an assignment, the remaining quota of the parent is unknown, state is OK, and the dates are not available.
 ---
 
 # btp_subaccount_entitlement (List Resource)
 
-This list resource allows you to discover all entitlements available within a specific BTP subaccount. It requires the subaaccount ID as input.
+This list resource allows you to discover all entitlements available within a specific BTP subaccount. It requires the subaccount ID as input.
+
+__Tip:__
+You must be assigned to the admin or viewer role of the subaccount. Additionally you must be a Global Account Administrator or Viewer.
+
+The assignment of a plan may be visible in the subaccount only and not in the global account. For such an assignment, the remaining quota of the parent is unknown, `state` is `OK`, and the dates are not available.
 
 ## Example Usage
 

@@ -2,14 +2,14 @@
 page_title: "btp_subaccount_entitlement Data Source - terraform-provider-btp"
 subcategory: ""
 description: |-
-  Returns entitlement details for a specific plan of a given service in a subaccount.
+  Returns entitlement details for a specific plan of a given service that is assigned to a subaccount.
   Tip:
   You must be assigned to the admin or viewer role of the subaccount. Additionally you must be a Global Account Administrator or Viewer.
 ---
 
 # btp_subaccount_entitlement (Data Source)
 
-Returns entitlement details for a specific plan of a given service in a subaccount.
+Returns entitlement details for a specific plan of a given service that is assigned to a subaccount.
 
 __Tip:__
 You must be assigned to the admin or viewer role of the subaccount. Additionally you must be a Global Account Administrator or Viewer.
@@ -62,4 +62,4 @@ data "btp_subaccount_entitlement" "entitlement_with_uid" {
 - `id` (String) Synthetic ID combining subaccount ID, service name, and plan name.
 - `plan_id` (String) The internal ID of the entitled service plan. Alias for plan_unique_identifier.
 - `quota_assigned` (Number) The overall quota assigned.
-- `quota_remaining` (Number) The quota, which is not used.
+- `quota_remaining` (Number) The quota, which is not used. Empty if the assignment is visible in the subaccount only, as the remaining quota of the parent is unknown.

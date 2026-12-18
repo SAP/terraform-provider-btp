@@ -3,6 +3,7 @@ page_title: "btp_subaccount_entitlements Data Source - terraform-provider-btp"
 subcategory: ""
 description: |-
   Gets all the entitlements and quota assignments for a subaccount.
+  The assignment of a plan may be visible in the subaccount only and not in the global account. For such an assignment, the remaining quota of the parent (quota_remaining) is unknown and therefore empty.
   Tip:
   You must be assigned to the admin or viewer role of the subaccount. Additionally you must be a Global Account Administrator or Viewer.
 ---
@@ -10,6 +11,8 @@ description: |-
 # btp_subaccount_entitlements (Data Source)
 
 Gets all the entitlements and quota assignments for a subaccount.
+
+The assignment of a plan may be visible in the subaccount only and not in the global account. For such an assignment, the remaining quota of the parent (`quota_remaining`) is unknown and therefore empty.
 
 __Tip:__
 You must be assigned to the admin or viewer role of the subaccount. Additionally you must be a Global Account Administrator or Viewer.
@@ -55,6 +58,6 @@ Read-Only:
 - `plan_name` (String) The name of the entitled service plan.
 - `plan_unique_identifier` (String) The unique identifier of the entitled service plan.
 - `quota_assigned` (Number) The overall quota assigned.
-- `quota_remaining` (Number) The quota, which is not used.
+- `quota_remaining` (Number) The quota, which is not used. Empty if the assignment is visible in the subaccount only (legacy subaccounts), as the remaining quota of the parent is unknown.
 - `service_display_name` (String) The display name of the entitled service.
 - `service_name` (String) The name of the entitled service.

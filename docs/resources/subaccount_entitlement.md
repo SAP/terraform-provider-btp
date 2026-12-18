@@ -4,7 +4,9 @@ subcategory: ""
 description: |-
   Assigns the entitlement plan of a service, multitenant application, or environment, to a subaccount. Note that some environments, such as Cloud Foundry, are available by default to all global accounts and their subaccounts, and therefore are not made available as entitlements.
   Tip:
-  You must be assigned to the admin role of the global account.
+  You must be assigned to the admin role of the global account. Additionally, for assignments that are visible in the subaccount only, you must be assigned to the admin or viewer role of the subaccount.
+  Note:
+  The assignment of a plan may be visible in the subaccount only and not in the global account. For such an assignment, state is OK, and created_date and last_modified are not available and therefore empty.
   Further documentation:
   https://help.sap.com/docs/btp/sap-business-technology-platform/entitlements-and-quotas
 ---
@@ -14,7 +16,10 @@ description: |-
 Assigns the entitlement plan of a service, multitenant application, or environment, to a subaccount. Note that some environments, such as Cloud Foundry, are available by default to all global accounts and their subaccounts, and therefore are not made available as entitlements.
 
 __Tip:__
-You must be assigned to the admin role of the global account.
+You must be assigned to the admin role of the global account. Additionally, for assignments that are visible in the subaccount only, you must be assigned to the admin or viewer role of the subaccount.
+
+__Note:__
+The assignment of a plan may be visible in the subaccount only and not in the global account. For such an assignment, `state` is `OK`, and `created_date` and `last_modified` are not available and therefore empty.
 
 __Further documentation:__
 <https://help.sap.com/docs/btp/sap-business-technology-platform/entitlements-and-quotas>
