@@ -180,6 +180,8 @@ You will not be prompted for additional credentials if the btp CLI session is ac
 
 **Prerequisite**: You need to have the btp CLI installed, be logged in to the btp CLI, and have a valid session. You can log in to the btp CLI using the command `btp login --sso`. For more information see the [official documentation of the btp CLI](https://help.sap.com/docs/btp/sap-business-technology-platform/account-administration-using-sap-btp-command-line-interface-btp-cli).
 
+**Linux users**: btp CLI version **2.124.0 or higher** is required. From that version the session is stored in the OS secure store (via `libsecret`/GNOME Keyring) instead of a plaintext cache file. The provider automatically falls back to the cache file for older CLI versions.
+
 **Important**: It is not supported in CI/CD environments.
 
 ## Custom User-Agent Information

@@ -158,9 +158,6 @@ func hashOfPath(path string) (string, error) {
 }
 
 func useSecureStore(cfg Config) bool {
-	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
-		return false // Linux: keychain not supported
-	}
 	val, ok := cfg.Settings[secureStoreKey]
 	if !ok || val == "default" {
 		return secureStoreDefault // respect the CLI default (true)

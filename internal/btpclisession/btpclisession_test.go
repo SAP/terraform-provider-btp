@@ -51,25 +51,8 @@ func TestJoinWithBTPSubDir_EmptyBase(t *testing.T) {
 // useSecureStore
 // ---------------------------------------------------------------------------
 
-func TestUseSecureStore_Linux(t *testing.T) {
+func TestUseSecureStore_RespectsConfigOnAllPlatforms(t *testing.T) {
 	t.Parallel()
-
-	if runtime.GOOS != "linux" {
-		t.Skip("only relevant on linux")
-	}
-
-	cfg := Config{}
-	if useSecureStore(cfg) {
-		t.Error("expected false on linux, got true")
-	}
-}
-
-func TestUseSecureStore_WindowsDarwin(t *testing.T) {
-	t.Parallel()
-
-	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
-		t.Skip("only relevant on windows/darwin")
-	}
 
 	tests := []struct {
 		name     string
