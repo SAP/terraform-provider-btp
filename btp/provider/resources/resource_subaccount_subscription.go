@@ -9,7 +9,6 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework-timeouts/resource/timeouts"
-	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -77,9 +76,6 @@ You must be assigned to the admin role of the subaccount.`,
 			"plan_name": schema.StringAttribute{
 				MarkdownDescription: "The plan name of the application to which the consumer has subscribed. Optional for subscriptions to applications hosted in the same (sub)account, where no plan applies.",
 				Optional:            true,
-				Validators: []validator.String{
-					stringvalidator.LengthAtLeast(1),
-				},
 			},
 			"parameters": schema.StringAttribute{
 				MarkdownDescription: "The parameters of the subscription as a valid JSON object.",
@@ -472,7 +468,7 @@ func (rs *subaccountSubscriptionResource) ImportState(ctx context.Context, req r
 	if req.ID != "" {
 		idParts := strings.Split(req.ID, ",")
 
-		if (len(idParts) != 2 && len(idParts) != 3) || idParts[0] == "" || idParts[1] == "" || (len(idParts) == 3 && idParts[2] == "") {
+		if (len(idParts) != 2 && len(idParts) != 3) || idParts[0] == "" || idParts[1] == "" {
 			resp.Diagnostics.AddError("Unexpected Import Identifier",
 				fmt.Sprintf("Expected import identifier with format: subaccount,app_name[,plan_name]. Got: %q", req.ID))
 			return

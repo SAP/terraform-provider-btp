@@ -40,7 +40,18 @@ func (f *accountsSubscriptionFacade) Get(ctx context.Context, subaccountId strin
 		params["planName"] = planName
 	}
 
-	return doExecute[saas_manager_service.EntitledApplicationsResponseObject](f.cliClient, ctx, NewGetRequest(f.getCommand(), params))
+	result, res, err := doExecute[saas_manager_service.EntitledApplicationsResponseObject](f.cliClient, ctx, NewGetRequest(f.getCommand(), params))
+	if planName == "" && (err != nil || result.State != saas_manager_service.StateSubscribed) {
+		apps, _, listErr := f.List(ctx, subaccountId)
+		if listErr == nil {
+			for _, app := range apps {
+				if (app.AppName == appName || app.CommercialAppName == appName) && app.PlanName == "" && app.State == saas_manager_service.StateSubscribed {
+					return app, res, nil
+				}
+			}
+		}
+	}
+	return result, res, err
 }
 
 func (f *accountsSubscriptionFacade) Update(ctx context.Context, subaccountId string, appName string, planName string, parameters string) (saas_manager_service.EntitledApplicationsResponseObject, CommandResponse, error) {
